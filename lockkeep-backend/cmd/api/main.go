@@ -41,7 +41,7 @@ func main() {
 	// Repositories
 	userRepo := repositories.NewUserRepository(rawDB)
 	identityRepo := repositories.NewIdentityRepository(rawDB)
-	orgRepo := repositories.NewOrganizationRepository(rawDB)
+	workspaceRepo := repositories.NewWorkspaceRepository(rawDB)
 	membershipRepo := repositories.NewMembershipRepository(rawDB)
 	teamRepo := repositories.NewTeamRepository(rawDB)
 	vaultRepo := repositories.NewVaultRepository(rawDB)
@@ -62,7 +62,7 @@ func main() {
 	indexRepos := []interface{ EnsureIndexes(context.Context) error }{
 		userRepo,
 		identityRepo,
-		orgRepo,
+		workspaceRepo,
 		membershipRepo,
 		vaultRepo,
 		vaultItemRepo,
@@ -86,7 +86,7 @@ func main() {
 	// Services
 	authService := services.NewAuthService(cfg, userRepo, identityRepo, membershipRepo, uow, jwtManager)
 	userService := services.NewUserService(cfg, userRepo)
-	orgService := services.NewOrganizationService(orgRepo, membershipRepo, teamRepo)
+	workspaceService := services.NewWorkspaceService(workspaceRepo, membershipRepo, teamRepo)
 	teamService := services.NewTeamService(teamRepo, membershipRepo)
 	vaultService := services.NewVaultService(cfg, vaultRepo, userRepo)
 	vaultItemService := services.NewVaultItemService(vaultItemRepo)
@@ -102,9 +102,9 @@ func main() {
 	if cfg.KeyWrappingKey == "" {
 		log.Println("WARNING: LOCKKEEP_KEK is not set; using an ephemeral key-wrapping key (wrapped keys become unreadable on restart)")
 	}
-	environmentService := services.NewEnvironmentService(appRepo, envRepo, envSecretRepo, keyMgmtRepo, membershipRepo, orgRepo, keyProvider)
-	envSecretService := services.NewEnvSecretService(envSecretRepo, envRepo, keyMgmtRepo, auditRepo, membershipRepo, orgRepo, keyProvider)
-	serviceAccountService := services.NewServiceAccountService(serviceAccountRepo, apiKeyRepo, envRepo, membershipRepo, orgRepo, cfg.APIKeyHashSecret)
+	environmentService := services.NewEnvironmentService(appRepo, envRepo, envSecretRepo, keyMgmtRepo, membershipRepo, workspaceRepo, keyProvider)
+	envSecretService := services.NewEnvSecretService(envSecretRepo, envRepo, keyMgmtRepo, auditRepo, membershipRepo, workspaceRepo, keyProvider)
+	serviceAccountService := services.NewServiceAccountService(serviceAccountRepo, apiKeyRepo, envRepo, membershipRepo, workspaceRepo, cfg.APIKeyHashSecret)
 
 	// Seed the default crypto policy so clients always have parameters to
 	// derive keys against (no-op when a policy already exists).
@@ -115,7 +115,7 @@ func main() {
 	// Handlers
 	authHandler := handlers.NewAuthHandler(authService)
 	userHandler := handlers.NewUserHandler(userService)
-	orgHandler := handlers.NewOrganizationHandler(orgService)
+	workspaceHandler := handlers.NewWorkspaceHandler(workspaceService)
 	teamHandler := handlers.NewTeamHandler(teamService)
 	vaultHandler := handlers.NewVaultHandler(vaultService, vaultItemService)
 	cryptoPolicyHandler := handlers.NewCryptoPolicyHandler(cryptoPolicyService)
@@ -127,7 +127,7 @@ func main() {
 
 	// Middleware
 	authMiddleware := middleware.Auth(jwtManager)
-	requireOrgAccess := middleware.RequireOrgAccess(membershipRepo, orgRepo)
+	requireOrgAccess := middleware.RequireOrgAccess(membershipRepo, workspaceRepo)
 	machineAuth := middleware.MachineAuth(serviceAccountService)
 
 	// Router
@@ -173,29 +173,29 @@ func main() {
 		me.DELETE("/vault/items/:itemID", vaultHandler.DeleteVaultItem)
 	}
 
-	orgs := v2.Group("/organizations")
-	orgs.Use(authMiddleware)
+	workspaces := v2.Group("/workspaces")
+	workspaces.Use(authMiddleware)
 	{
-		orgs.GET("", orgHandler.List)
-		orgs.POST("", orgHandler.Create)
+		workspaces.GET("", workspaceHandler.List)
+		workspaces.POST("", workspaceHandler.Create)
 
-		org := orgs.Group("/:orgSlug")
-		org.Use(requireOrgAccess)
+		workspace := workspaces.Group("/:workspaceSlug")
+		workspace.Use(requireOrgAccess)
 		{
-			org.GET("", orgHandler.Get)
-			org.PATCH("", orgHandler.Update)
-			org.DELETE("", orgHandler.Delete)
-			org.GET("/teams", teamHandler.List)
-			org.POST("/teams", middleware.RequirePermission(domain.PermTeamManage), teamHandler.Create)
+			workspace.GET("", workspaceHandler.Get)
+			workspace.PATCH("", workspaceHandler.Update)
+			workspace.DELETE("", workspaceHandler.Delete)
+			workspace.GET("/teams", teamHandler.List)
+			workspace.POST("/teams", middleware.RequirePermission(domain.PermTeamManage), teamHandler.Create)
 
-			team := org.Group("/teams")
+			team := workspace.Group("/teams")
 			{
 				team.GET("/:teamSlug", teamHandler.Get)
 				team.DELETE("/:teamID", middleware.RequirePermission(domain.PermTeamManage), teamHandler.Delete)
 			}
 
 			// Shared secrets: applications → environments → secrets
-			apps := org.Group("/applications")
+			apps := workspace.Group("/applications")
 			{
 				apps.GET("", applicationHandler.List)
 				apps.POST("", middleware.RequirePermission(domain.PermSecretWrite), applicationHandler.Create)
@@ -223,7 +223,7 @@ func main() {
 			}
 
 			// Service accounts + environment-scoped API keys
-			accounts := org.Group("/service-accounts", middleware.RequirePermission(domain.PermSecretWrite))
+			accounts := workspace.Group("/service-accounts", middleware.RequirePermission(domain.PermSecretWrite))
 			{
 				accounts.GET("", serviceAccountHandler.List)
 				accounts.POST("", serviceAccountHandler.Create)

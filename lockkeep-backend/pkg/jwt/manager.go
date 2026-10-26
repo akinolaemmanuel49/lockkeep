@@ -33,7 +33,7 @@ func (m *Manager) GeneratePair(claims Claims) (*dto.TokenPair, error) {
 		UserID:     claims.UserID,
 		Email:      claims.Email,
 		SystemRole: claims.SystemRole,
-		Orgs:       claims.Orgs,
+		Workspaces: claims.Workspaces,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(now.Add(m.accessExpiry)),
 			IssuedAt:  jwt.NewNumericDate(now),

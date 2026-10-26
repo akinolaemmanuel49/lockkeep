@@ -19,16 +19,16 @@ var (
 
 // Service Level Organization Error
 var (
-	ErrOrganizationNotFound      = errors.New("organization not found")
-	ErrOrgSlugTaken              = errors.New("organization slug already taken")
-	ErrNotOrgOwner               = errors.New("only organization owner can perform this action")
-	ErrInvalidOrganizationUpdate = errors.New("organization name or slug must be provided")
+	ErrWorkspaceNotFound      = errors.New("workspace not found")
+	ErrWorkspaceSlugTaken     = errors.New("workspace slug already taken")
+	ErrNotWorkspaceOwner      = errors.New("only workspace owner can perform this action")
+	ErrInvalidWorkspaceUpdate = errors.New("workspace name or slug must be provided")
 )
 
 // Service Level Team Error
 var (
 	ErrTeamNotFound  = errors.New("team not found")
-	ErrTeamSlugTaken = errors.New("team slug already taken in this organization")
+	ErrTeamSlugTaken = errors.New("team slug already taken in this workspace")
 )
 
 // Service Level Vault Error
@@ -47,13 +47,13 @@ var (
 
 // Service Level Environment / Secret Errors
 var (
-	ErrApplicationNotFound     = errors.New("application not found")
-	ErrApplicationSlugTaken    = errors.New("application slug already taken in this organization")
-	ErrEnvironmentNotFound     = errors.New("environment not found")
-	ErrEnvironmentSlugTaken    = errors.New("environment slug already taken in this application")
-	ErrEnvironmentKeyNotFound  = errors.New("environment encryption key not provisioned")
-	ErrSecretNotFound          = errors.New("secret not found")
-	ErrInvalidSecretKind       = errors.New("invalid secret kind")
+	ErrApplicationNotFound    = errors.New("application not found")
+	ErrApplicationSlugTaken   = errors.New("application slug already taken in this workspace")
+	ErrEnvironmentNotFound    = errors.New("environment not found")
+	ErrEnvironmentSlugTaken   = errors.New("environment slug already taken in this application")
+	ErrEnvironmentKeyNotFound = errors.New("environment encryption key not provisioned")
+	ErrSecretNotFound         = errors.New("secret not found")
+	ErrInvalidSecretKind      = errors.New("invalid secret kind")
 )
 
 // Service Level Service Account / API Key Errors

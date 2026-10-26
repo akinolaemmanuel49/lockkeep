@@ -11,13 +11,13 @@ import type {
 import { authFetch } from "./core";
 
 const orgBase = (slug: string) =>
-  `${config.LOCKKEEP_API_URI}/organizations/${encodeURIComponent(slug)}`;
+  `${config.LOCKKEEP_API_URI}/workspaces/${encodeURIComponent(slug)}`;
 
-const appBase = (orgSlug: string, appSlug: string) =>
-  `${orgBase(orgSlug)}/applications/${encodeURIComponent(appSlug)}`;
+const appBase = (workspaceSlug: string, appSlug: string) =>
+  `${orgBase(workspaceSlug)}/applications/${encodeURIComponent(appSlug)}`;
 
-const envBase = (orgSlug: string, appSlug: string, envSlug: string) =>
-  `${appBase(orgSlug, appSlug)}/environments/${encodeURIComponent(envSlug)}`;
+const envBase = (workspaceSlug: string, appSlug: string, envSlug: string) =>
+  `${appBase(workspaceSlug, appSlug)}/environments/${encodeURIComponent(envSlug)}`;
 
 async function asError(res: Response, fallback: string): Promise<Error> {
   try {
@@ -56,10 +56,10 @@ export async function createApplication(
 }
 
 export async function fetchApplication(
-  orgSlug: string,
+  workspaceSlug: string,
   appSlug: string,
 ): Promise<WorkspaceApplication> {
-  const res = await authFetch(`${appBase(orgSlug, appSlug)}`, {
+  const res = await authFetch(`${appBase(workspaceSlug, appSlug)}`, {
     method: "GET",
   });
   if (!res.ok) throw await asError(res, "Failed to fetch application");
@@ -68,10 +68,10 @@ export async function fetchApplication(
 }
 
 export async function deleteApplication(
-  orgSlug: string,
+  workspaceSlug: string,
   appSlug: string,
 ): Promise<void> {
-  const res = await authFetch(`${appBase(orgSlug, appSlug)}`, {
+  const res = await authFetch(`${appBase(workspaceSlug, appSlug)}`, {
     method: "DELETE",
   });
   if (!res.ok) throw await asError(res, "Failed to delete application");
@@ -80,10 +80,10 @@ export async function deleteApplication(
 // ─── Environments ────────────────────────────────────────────────
 
 export async function fetchEnvironments(
-  orgSlug: string,
+  workspaceSlug: string,
   appSlug: string,
 ): Promise<WorkspaceEnvironment[]> {
-  const res = await authFetch(`${appBase(orgSlug, appSlug)}/environments`, {
+  const res = await authFetch(`${appBase(workspaceSlug, appSlug)}/environments`, {
     method: "GET",
   });
   if (!res.ok) throw await asError(res, "Failed to fetch environments");
@@ -92,11 +92,11 @@ export async function fetchEnvironments(
 }
 
 export async function createEnvironment(
-  orgSlug: string,
+  workspaceSlug: string,
   appSlug: string,
   input: CreateEnvironmentInput,
 ): Promise<WorkspaceEnvironment> {
-  const res = await authFetch(`${appBase(orgSlug, appSlug)}/environments`, {
+  const res = await authFetch(`${appBase(workspaceSlug, appSlug)}/environments`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -107,11 +107,11 @@ export async function createEnvironment(
 }
 
 export async function deleteEnvironment(
-  orgSlug: string,
+  workspaceSlug: string,
   appSlug: string,
   envSlug: string,
 ): Promise<void> {
-  const res = await authFetch(`${envBase(orgSlug, appSlug, envSlug)}`, {
+  const res = await authFetch(`${envBase(workspaceSlug, appSlug, envSlug)}`, {
     method: "DELETE",
   });
   if (!res.ok) throw await asError(res, "Failed to delete environment");
@@ -133,7 +133,7 @@ export interface SecretsListResponse {
 }
 
 export async function fetchSecrets(
-  orgSlug: string,
+  workspaceSlug: string,
   appSlug: string,
   envSlug: string,
   options: { page?: number; limit?: number; all?: boolean } = {},
@@ -147,7 +147,7 @@ export async function fetchSecrets(
   }
   const query = params.toString();
   const res = await authFetch(
-    `${envBase(orgSlug, appSlug, envSlug)}/secrets${query ? `?${query}` : ""}`,
+    `${envBase(workspaceSlug, appSlug, envSlug)}/secrets${query ? `?${query}` : ""}`,
     { method: "GET" },
   );
   if (!res.ok) throw await asError(res, "Failed to fetch secrets");
@@ -156,21 +156,21 @@ export async function fetchSecrets(
 }
 
 export async function fetchAllSecrets(
-  orgSlug: string,
+  workspaceSlug: string,
   appSlug: string,
   envSlug: string,
 ): Promise<WorkspaceEnvSecret[]> {
-  const res = await fetchSecrets(orgSlug, appSlug, envSlug, { all: true });
+  const res = await fetchSecrets(workspaceSlug, appSlug, envSlug, { all: true });
   return res.secrets;
 }
 
 export async function createSecret(
-  orgSlug: string,
+  workspaceSlug: string,
   appSlug: string,
   envSlug: string,
   input: CreateSecretInput,
 ): Promise<WorkspaceEnvSecret> {
-  const res = await authFetch(`${envBase(orgSlug, appSlug, envSlug)}/secrets`, {
+  const res = await authFetch(`${envBase(workspaceSlug, appSlug, envSlug)}/secrets`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -181,14 +181,14 @@ export async function createSecret(
 }
 
 export async function updateSecret(
-  orgSlug: string,
+  workspaceSlug: string,
   appSlug: string,
   envSlug: string,
   key: string,
   input: UpdateSecretInput,
 ): Promise<WorkspaceEnvSecret> {
   const res = await authFetch(
-    `${envBase(orgSlug, appSlug, envSlug)}/secrets/${encodeURIComponent(key)}`,
+    `${envBase(workspaceSlug, appSlug, envSlug)}/secrets/${encodeURIComponent(key)}`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -201,13 +201,13 @@ export async function updateSecret(
 }
 
 export async function deleteSecret(
-  orgSlug: string,
+  workspaceSlug: string,
   appSlug: string,
   envSlug: string,
   key: string,
 ): Promise<void> {
   const res = await authFetch(
-    `${envBase(orgSlug, appSlug, envSlug)}/secrets/${encodeURIComponent(key)}`,
+    `${envBase(workspaceSlug, appSlug, envSlug)}/secrets/${encodeURIComponent(key)}`,
     { method: "DELETE" },
   );
   if (!res.ok) throw await asError(res, "Failed to delete secret");

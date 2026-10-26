@@ -26,16 +26,16 @@ type CreateTeamRequest struct {
 
 func (h *TeamHandler) Create(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 
 	objUserID, err := bson.ObjectIDFromHex(userID)
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid user"})
 		return
 	}
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 
@@ -67,15 +67,15 @@ func (h *TeamHandler) Create(c *gin.Context) {
 }
 
 func (h *TeamHandler) List(c *gin.Context) {
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 
-	teams, err := h.teamService.ListTeamsByOrganization(c.Request.Context(), objOrgID)
+	teams, err := h.teamService.ListTeamsByWorkspace(c.Request.Context(), objOrgID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -85,12 +85,12 @@ func (h *TeamHandler) List(c *gin.Context) {
 }
 
 func (h *TeamHandler) Get(c *gin.Context) {
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 	slug := c.Param("teamSlug")
 
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 
@@ -109,7 +109,7 @@ func (h *TeamHandler) Get(c *gin.Context) {
 
 func (h *TeamHandler) Delete(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 	teamID := c.Param("teamID")
 
 	objUserID, err := bson.ObjectIDFromHex(userID)
@@ -117,9 +117,9 @@ func (h *TeamHandler) Delete(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid user"})
 		return
 	}
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 	objTeamID, err := bson.ObjectIDFromHex(teamID)

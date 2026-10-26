@@ -22,14 +22,14 @@ func NewEnvSecretHandler(applicationService ports.EnvironmentService, secretServ
 	return &EnvSecretHandler{applicationService: applicationService, secretService: secretService}
 }
 
-func (h *EnvSecretHandler) resolvers(c *gin.Context) (orgID bson.ObjectID, envID bson.ObjectID, ok bool) {
+func (h *EnvSecretHandler) resolvers(c *gin.Context) (workspaceID bson.ObjectID, envID bson.ObjectID, ok bool) {
 	orgIDHex := c.GetString(middleware.CtxKeyOrgID)
 	appSlug := c.Param("appSlug")
 	envSlug := c.Param("envSlug")
 
 	objOrgID, err := bson.ObjectIDFromHex(orgIDHex)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return bson.ObjectID{}, bson.ObjectID{}, false
 	}
 
@@ -96,7 +96,7 @@ func (h *EnvSecretHandler) Upsert(c *gin.Context) {
 		return
 	}
 
-	orgID, envID, ok := h.resolvers(c)
+	workspaceID, envID, ok := h.resolvers(c)
 	if !ok {
 		return
 	}
@@ -110,7 +110,7 @@ func (h *EnvSecretHandler) Upsert(c *gin.Context) {
 		req.Key = keyParam
 	}
 
-	secret, err := h.secretService.UpsertSecret(c.Request.Context(), objUserID, orgID, envID, req)
+	secret, err := h.secretService.UpsertSecret(c.Request.Context(), objUserID, workspaceID, envID, req)
 	if err != nil {
 		switch {
 		case errors.Is(err, services.ErrEntityHasNoRoles), errors.Is(err, services.ErrEntityHasInvalidRoles):
@@ -169,12 +169,12 @@ func (h *EnvSecretHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	orgID, envID, ok := h.resolvers(c)
+	workspaceID, envID, ok := h.resolvers(c)
 	if !ok {
 		return
 	}
 
-	if err := h.secretService.DeleteSecret(c.Request.Context(), objUserID, orgID, envID, key); err != nil {
+	if err := h.secretService.DeleteSecret(c.Request.Context(), objUserID, workspaceID, envID, key); err != nil {
 		switch {
 		case errors.Is(err, services.ErrEntityHasNoRoles), errors.Is(err, services.ErrEntityHasInvalidRoles):
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})

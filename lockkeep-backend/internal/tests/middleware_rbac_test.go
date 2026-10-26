@@ -51,9 +51,9 @@ func setupRequirePermissionRouter(
 
 func membershipWithRole(roleID domain.RoleID) *domain.Membership {
 	return &domain.Membership{
-		UserID:         mocks.MustObjectID(mocks.SampleUserIDHex),
-		OrganizationID: mocks.MustObjectID(mocks.SampleOrgIDHex),
-		RoleID:         roleID,
+		UserID:      mocks.MustObjectID(mocks.SampleUserIDHex),
+		WorkspaceID: mocks.MustObjectID(mocks.SampleOrgIDHex),
+		RoleID:      roleID,
 	}
 }
 
@@ -75,7 +75,7 @@ func TestRequirePermission_FreshlyCreatedWorkspace(t *testing.T) {
 	claims := emptyClaims()
 	router := setupRequirePermissionRouter(
 		claims,
-		membershipWithRole(domain.RoleOrgOwner),
+		membershipWithRole(domain.RoleWorkspaceOwner),
 		"",
 		domain.PermTeamManage,
 	)
@@ -87,7 +87,7 @@ func TestRequirePermission_FreshlyCreatedWorkspace(t *testing.T) {
 func TestRequirePermission_DeniesWhenMembershipLacksPermission(t *testing.T) {
 	router := setupRequirePermissionRouter(
 		emptyClaims(),
-		membershipWithRole(domain.RoleOrgMember),
+		membershipWithRole(domain.RoleWorkspaceMember),
 		"",
 		domain.PermTeamManage,
 	)
@@ -99,7 +99,7 @@ func TestRequirePermission_DeniesWhenMembershipLacksPermission(t *testing.T) {
 
 func TestRequirePermission_AllowsTeamRoleOnlyWhenGranted(t *testing.T) {
 	teamID := mocks.SampleTeamIDHex
-	membership := membershipWithRole(domain.RoleOrgMember)
+	membership := membershipWithRole(domain.RoleWorkspaceMember)
 	membership.TeamRoles = []domain.TeamRole{
 		{
 			TeamID: mocks.MustObjectID(teamID),
@@ -124,7 +124,7 @@ func TestRequirePermission_AllowsTeamRoleOnlyWhenGranted(t *testing.T) {
 			emptyClaims(),
 			membership,
 			teamID,
-			domain.PermOrgRead,
+			domain.PermWorkspaceRead,
 		)
 
 		w := doGuard(router)
@@ -135,17 +135,17 @@ func TestRequirePermission_AllowsTeamRoleOnlyWhenGranted(t *testing.T) {
 func TestRequirePermission_FallsBackToClaimsWithoutMembership(t *testing.T) {
 	t.Run("allowed by claim", func(t *testing.T) {
 		claims := emptyClaims()
-		claims.Orgs = []jwtpkg.OrgClaim{
-			{OrgID: mocks.SampleOrgIDHex, Role: string(domain.RoleOrgAdmin)},
+		claims.Workspaces = []jwtpkg.WorkspaceClaim{
+			{WorkspaceID: mocks.SampleOrgIDHex, Role: string(domain.RoleWorkspaceAdmin)},
 		}
-		router := setupRequirePermissionRouter(claims, nil, "", domain.PermOrgManage)
+		router := setupRequirePermissionRouter(claims, nil, "", domain.PermWorkspaceManage)
 
 		w := doGuard(router)
 		assert.Equal(t, http.StatusOK, w.Code)
 	})
 
 	t.Run("denied without claim", func(t *testing.T) {
-		router := setupRequirePermissionRouter(emptyClaims(), nil, "", domain.PermOrgManage)
+		router := setupRequirePermissionRouter(emptyClaims(), nil, "", domain.PermWorkspaceManage)
 
 		w := doGuard(router)
 		assert.Equal(t, http.StatusForbidden, w.Code)
@@ -155,7 +155,7 @@ func TestRequirePermission_FallsBackToClaimsWithoutMembership(t *testing.T) {
 func TestRequirePermission_SystemAdminBypass(t *testing.T) {
 	claims := emptyClaims()
 	claims.SystemRole = string(domain.RoleSystemAdmin)
-	router := setupRequirePermissionRouter(claims, nil, "", domain.PermOrgManage)
+	router := setupRequirePermissionRouter(claims, nil, "", domain.PermWorkspaceManage)
 
 	w := doGuard(router)
 	assert.Equal(t, http.StatusOK, w.Code)

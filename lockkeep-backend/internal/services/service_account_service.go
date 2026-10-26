@@ -26,7 +26,7 @@ type ServiceAccountService struct {
 	apiKeyRepo     ports.ApiKeyRepository
 	envRepo        ports.EnvironmentRepository
 	membershipRepo ports.MembershipRepository
-	orgRepo        ports.OrganizationRepository
+	workspaceRepo  ports.WorkspaceRepository
 	hashSecret     []byte
 }
 
@@ -35,7 +35,7 @@ func NewServiceAccountService(
 	apiKeyRepo ports.ApiKeyRepository,
 	envRepo ports.EnvironmentRepository,
 	membershipRepo ports.MembershipRepository,
-	orgRepo ports.OrganizationRepository,
+	workspaceRepo ports.WorkspaceRepository,
 	hashSecret string,
 ) *ServiceAccountService {
 	return &ServiceAccountService{
@@ -43,13 +43,13 @@ func NewServiceAccountService(
 		apiKeyRepo:     apiKeyRepo,
 		envRepo:        envRepo,
 		membershipRepo: membershipRepo,
-		orgRepo:        orgRepo,
+		workspaceRepo:  workspaceRepo,
 		hashSecret:     []byte(hashSecret),
 	}
 }
 
-func (s *ServiceAccountService) requireMember(ctx context.Context, userID, orgID bson.ObjectID, perm domain.Permission) error {
-	membership, err := s.membershipRepo.FindByUserAndOrg(ctx, userID, orgID)
+func (s *ServiceAccountService) requireMember(ctx context.Context, userID, workspaceID bson.ObjectID, perm domain.Permission) error {
+	membership, err := s.membershipRepo.FindByUserAndWorkspace(ctx, userID, workspaceID)
 	if err != nil {
 		return err
 	}
@@ -62,22 +62,22 @@ func (s *ServiceAccountService) requireMember(ctx context.Context, userID, orgID
 	return nil
 }
 
-func (s *ServiceAccountService) CreateServiceAccount(ctx context.Context, userID, orgID bson.ObjectID, name string, description *string) (*domain.ServiceAccount, error) {
-	if err := s.requireMember(ctx, userID, orgID, domain.PermSecretWrite); err != nil {
+func (s *ServiceAccountService) CreateServiceAccount(ctx context.Context, userID, workspaceID bson.ObjectID, name string, description *string) (*domain.ServiceAccount, error) {
+	if err := s.requireMember(ctx, userID, workspaceID, domain.PermSecretWrite); err != nil {
 		return nil, err
 	}
 
 	// Check tier limits for service accounts
-	org, err := s.orgRepo.FindByID(ctx, orgID)
+	workspace, err := s.workspaceRepo.FindByID(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	if org == nil {
-		return nil, ErrOrganizationNotFound
+	if workspace == nil {
+		return nil, ErrWorkspaceNotFound
 	}
-	limits := GetTierLimits(org.Tier)
+	limits := GetTierLimits(workspace.Tier)
 
-	existing, err := s.saRepo.FindByOrganization(ctx, orgID)
+	existing, err := s.saRepo.FindByWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -86,13 +86,13 @@ func (s *ServiceAccountService) CreateServiceAccount(ctx context.Context, userID
 	}
 
 	account := &domain.ServiceAccount{
-		ID:             bson.NewObjectID(),
-		OrganizationID: orgID,
-		Name:           name,
-		Description:    description,
-		CreatedBy:      userID,
-		CreatedAt:      time.Now(),
-		UpdatedAt:      time.Now(),
+		ID:          bson.NewObjectID(),
+		WorkspaceID: workspaceID,
+		Name:        name,
+		Description: description,
+		CreatedBy:   userID,
+		CreatedAt:   time.Now(),
+		UpdatedAt:   time.Now(),
 	}
 	if err := s.saRepo.Create(ctx, account); err != nil {
 		return nil, err
@@ -100,19 +100,19 @@ func (s *ServiceAccountService) CreateServiceAccount(ctx context.Context, userID
 	return account, nil
 }
 
-func (s *ServiceAccountService) ListServiceAccounts(ctx context.Context, orgID bson.ObjectID) ([]domain.ServiceAccount, error) {
-	return s.saRepo.FindByOrganization(ctx, orgID)
+func (s *ServiceAccountService) ListServiceAccounts(ctx context.Context, workspaceID bson.ObjectID) ([]domain.ServiceAccount, error) {
+	return s.saRepo.FindByWorkspace(ctx, workspaceID)
 }
 
-func (s *ServiceAccountService) DeleteServiceAccount(ctx context.Context, userID, orgID, serviceAccountID bson.ObjectID) error {
-	if err := s.requireMember(ctx, userID, orgID, domain.PermSecretWrite); err != nil {
+func (s *ServiceAccountService) DeleteServiceAccount(ctx context.Context, userID, workspaceID, serviceAccountID bson.ObjectID) error {
+	if err := s.requireMember(ctx, userID, workspaceID, domain.PermSecretWrite); err != nil {
 		return err
 	}
 	account, err := s.saRepo.FindByID(ctx, serviceAccountID)
 	if err != nil {
 		return err
 	}
-	if account == nil || account.OrganizationID != orgID {
+	if account == nil || account.WorkspaceID != workspaceID {
 		return ErrServiceAccountNotFound
 	}
 
@@ -140,8 +140,8 @@ func (s *ServiceAccountService) DeleteServiceAccount(ctx context.Context, userID
 	return nil
 }
 
-func (s *ServiceAccountService) MintApiKey(ctx context.Context, userID, orgID, serviceAccountID, environmentID bson.ObjectID, scopes []domain.ApiKeyScope, expiresAt *time.Time) (*domain.ApiKey, string, error) {
-	if err := s.requireMember(ctx, userID, orgID, domain.PermSecretWrite); err != nil {
+func (s *ServiceAccountService) MintApiKey(ctx context.Context, userID, workspaceID, serviceAccountID, environmentID bson.ObjectID, scopes []domain.ApiKeyScope, expiresAt *time.Time) (*domain.ApiKey, string, error) {
+	if err := s.requireMember(ctx, userID, workspaceID, domain.PermSecretWrite); err != nil {
 		return nil, "", err
 	}
 	if len(scopes) == 0 {
@@ -157,7 +157,7 @@ func (s *ServiceAccountService) MintApiKey(ctx context.Context, userID, orgID, s
 	if err != nil {
 		return nil, "", err
 	}
-	if account == nil || account.OrganizationID != orgID {
+	if account == nil || account.WorkspaceID != workspaceID {
 		return nil, "", ErrServiceAccountNotFound
 	}
 
@@ -165,19 +165,19 @@ func (s *ServiceAccountService) MintApiKey(ctx context.Context, userID, orgID, s
 	if err != nil {
 		return nil, "", err
 	}
-	if env == nil || env.OrganizationID != orgID {
+	if env == nil || env.WorkspaceID != workspaceID {
 		return nil, "", ErrEnvironmentNotFound
 	}
 
 	// Check tier limits for API keys per service account
-	org, err := s.orgRepo.FindByID(ctx, orgID)
+	workspace, err := s.workspaceRepo.FindByID(ctx, workspaceID)
 	if err != nil {
 		return nil, "", err
 	}
-	if org == nil {
-		return nil, "", ErrOrganizationNotFound
+	if workspace == nil {
+		return nil, "", ErrWorkspaceNotFound
 	}
-	limits := GetTierLimits(org.Tier)
+	limits := GetTierLimits(workspace.Tier)
 
 	existingKeys, err := s.apiKeyRepo.FindByServiceAccount(ctx, serviceAccountID)
 	if err != nil {
@@ -216,19 +216,19 @@ func (s *ServiceAccountService) MintApiKey(ctx context.Context, userID, orgID, s
 	return key, raw, nil
 }
 
-func (s *ServiceAccountService) ListApiKeys(ctx context.Context, orgID, serviceAccountID bson.ObjectID) ([]domain.ApiKey, error) {
+func (s *ServiceAccountService) ListApiKeys(ctx context.Context, workspaceID, serviceAccountID bson.ObjectID) ([]domain.ApiKey, error) {
 	account, err := s.saRepo.FindByID(ctx, serviceAccountID)
 	if err != nil {
 		return nil, err
 	}
-	if account == nil || account.OrganizationID != orgID {
+	if account == nil || account.WorkspaceID != workspaceID {
 		return nil, ErrServiceAccountNotFound
 	}
 	return s.apiKeyRepo.FindByServiceAccount(ctx, serviceAccountID)
 }
 
-func (s *ServiceAccountService) RevokeApiKey(ctx context.Context, userID, orgID, keyID bson.ObjectID) error {
-	if err := s.requireMember(ctx, userID, orgID, domain.PermSecretWrite); err != nil {
+func (s *ServiceAccountService) RevokeApiKey(ctx context.Context, userID, workspaceID, keyID bson.ObjectID) error {
+	if err := s.requireMember(ctx, userID, workspaceID, domain.PermSecretWrite); err != nil {
 		return err
 	}
 	key, err := s.apiKeyRepo.FindByID(ctx, keyID)
@@ -239,7 +239,7 @@ func (s *ServiceAccountService) RevokeApiKey(ctx context.Context, userID, orgID,
 	if err != nil {
 		return err
 	}
-	if account == nil || account.OrganizationID != orgID {
+	if account == nil || account.WorkspaceID != workspaceID {
 		return ErrApiKeyNotFound
 	}
 

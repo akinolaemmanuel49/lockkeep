@@ -12,20 +12,20 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-type OrganizationHandler struct {
-	orgService ports.OrganizationService
+type WorkspaceHandler struct {
+	orgService ports.WorkspaceService
 }
 
-func NewOrganizationHandler(orgService ports.OrganizationService) *OrganizationHandler {
-	return &OrganizationHandler{orgService: orgService}
+func NewWorkspaceHandler(orgService ports.WorkspaceService) *WorkspaceHandler {
+	return &WorkspaceHandler{orgService: orgService}
 }
 
-type CreateOrgRequest struct {
+type CreateWorkspaceRequest struct {
 	Name string `json:"name" binding:"required"`
 	Slug string `json:"slug" binding:"required"`
 }
 
-func (h *OrganizationHandler) Create(c *gin.Context) {
+func (h *WorkspaceHandler) Create(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
 
 	objID, err := bson.ObjectIDFromHex(userID)
@@ -34,15 +34,15 @@ func (h *OrganizationHandler) Create(c *gin.Context) {
 		return
 	}
 
-	var req CreateOrgRequest
+	var req CreateWorkspaceRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	org, err := h.orgService.CreateOrganization(c.Request.Context(), objID, req.Name, req.Slug)
+	workspace, err := h.orgService.CreateWorkspace(c.Request.Context(), objID, req.Name, req.Slug)
 	if err != nil {
-		if errors.Is(err, services.ErrOrgSlugTaken) {
+		if errors.Is(err, services.ErrWorkspaceSlugTaken) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}
@@ -51,12 +51,12 @@ func (h *OrganizationHandler) Create(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, gin.H{
-		"organization": org,
-		"message":      "organization created successfully",
+		"workspace": workspace,
+		"message":   "workspace created successfully",
 	})
 }
 
-func (h *OrganizationHandler) List(c *gin.Context) {
+func (h *WorkspaceHandler) List(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
 
 	objID, err := bson.ObjectIDFromHex(userID)
@@ -65,21 +65,21 @@ func (h *OrganizationHandler) List(c *gin.Context) {
 		return
 	}
 
-	orgs, err := h.orgService.ListOrganizationsByUser(c.Request.Context(), objID)
+	workspaces, err := h.orgService.ListWorkspacesByUser(c.Request.Context(), objID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"organizations": orgs})
+	c.JSON(http.StatusOK, gin.H{"workspaces": workspaces})
 }
 
-func (h *OrganizationHandler) Get(c *gin.Context) {
-	slug := c.Param("orgSlug")
+func (h *WorkspaceHandler) Get(c *gin.Context) {
+	slug := c.Param("workspaceSlug")
 
-	org, err := h.orgService.GetOrganizationBySlug(c.Request.Context(), slug)
+	workspace, err := h.orgService.GetWorkspaceBySlug(c.Request.Context(), slug)
 	if err != nil {
-		if errors.Is(err, services.ErrOrganizationNotFound) {
+		if errors.Is(err, services.ErrWorkspaceNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 			return
 		}
@@ -87,12 +87,12 @@ func (h *OrganizationHandler) Get(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"organization": org})
+	c.JSON(http.StatusOK, gin.H{"workspace": workspace})
 }
 
-func (h *OrganizationHandler) Update(c *gin.Context) {
+func (h *WorkspaceHandler) Update(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	slug := c.Param("orgSlug")
+	slug := c.Param("workspaceSlug")
 
 	objID, err := bson.ObjectIDFromHex(userID)
 	if err != nil {
@@ -100,15 +100,15 @@ func (h *OrganizationHandler) Update(c *gin.Context) {
 		return
 	}
 
-	var req dto.UpdateOrganizationDTO
+	var req dto.UpdateWorkspaceDTO
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	org, err := h.orgService.GetOrganizationBySlug(c.Request.Context(), slug)
+	workspace, err := h.orgService.GetWorkspaceBySlug(c.Request.Context(), slug)
 	if err != nil {
-		if errors.Is(err, services.ErrOrganizationNotFound) {
+		if errors.Is(err, services.ErrWorkspaceNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 			return
 		}
@@ -116,17 +116,17 @@ func (h *OrganizationHandler) Update(c *gin.Context) {
 		return
 	}
 
-	updated, err := h.orgService.UpdateOrganization(c.Request.Context(), objID, org.ID, req)
+	updated, err := h.orgService.UpdateWorkspace(c.Request.Context(), objID, workspace.ID, req)
 	if err != nil {
 		switch {
-		case errors.Is(err, services.ErrOrganizationNotFound):
+		case errors.Is(err, services.ErrWorkspaceNotFound):
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-		case errors.Is(err, services.ErrOrgSlugTaken):
+		case errors.Is(err, services.ErrWorkspaceSlugTaken):
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		case errors.Is(err, services.ErrEntityHasNoRoles),
 			errors.Is(err, services.ErrEntityHasInvalidRoles):
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-		case errors.Is(err, services.ErrInvalidOrganizationUpdate):
+		case errors.Is(err, services.ErrInvalidWorkspaceUpdate):
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -135,14 +135,14 @@ func (h *OrganizationHandler) Update(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"organization": updated,
-		"message":      "organization updated successfully",
+		"workspace": updated,
+		"message":   "workspace updated successfully",
 	})
 }
 
-func (h *OrganizationHandler) Delete(c *gin.Context) {
+func (h *WorkspaceHandler) Delete(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	slug := c.Param("orgSlug")
+	slug := c.Param("workspaceSlug")
 
 	objID, err := bson.ObjectIDFromHex(userID)
 	if err != nil {
@@ -150,9 +150,9 @@ func (h *OrganizationHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	org, err := h.orgService.GetOrganizationBySlug(c.Request.Context(), slug)
+	workspace, err := h.orgService.GetWorkspaceBySlug(c.Request.Context(), slug)
 	if err != nil {
-		if errors.Is(err, services.ErrOrganizationNotFound) {
+		if errors.Is(err, services.ErrWorkspaceNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 			return
 		}
@@ -160,11 +160,11 @@ func (h *OrganizationHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	if err := h.orgService.DeleteOrganizations(c.Request.Context(), objID, []bson.ObjectID{org.ID}); err != nil {
+	if err := h.orgService.DeleteWorkspaces(c.Request.Context(), objID, []bson.ObjectID{workspace.ID}); err != nil {
 		switch {
-		case errors.Is(err, services.ErrOrganizationNotFound):
+		case errors.Is(err, services.ErrWorkspaceNotFound):
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-		case errors.Is(err, services.ErrNotOrgOwner):
+		case errors.Is(err, services.ErrNotWorkspaceOwner):
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -172,5 +172,5 @@ func (h *OrganizationHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "organization deleted successfully"})
+	c.JSON(http.StatusOK, gin.H{"message": "workspace deleted successfully"})
 }

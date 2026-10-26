@@ -24,16 +24,16 @@ func NewServiceAccountHandler(applicationService ports.EnvironmentService, accou
 
 func (h *ServiceAccountHandler) Create(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 
 	objUserID, err := bson.ObjectIDFromHex(userID)
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid user"})
 		return
 	}
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 
@@ -61,11 +61,11 @@ func (h *ServiceAccountHandler) Create(c *gin.Context) {
 }
 
 func (h *ServiceAccountHandler) List(c *gin.Context) {
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 
@@ -80,7 +80,7 @@ func (h *ServiceAccountHandler) List(c *gin.Context) {
 
 func (h *ServiceAccountHandler) Delete(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 	accountID := c.Param("accountID")
 
 	objUserID, err := bson.ObjectIDFromHex(userID)
@@ -88,9 +88,9 @@ func (h *ServiceAccountHandler) Delete(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid user"})
 		return
 	}
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 	objAccountID, err := bson.ObjectIDFromHex(accountID)
@@ -116,7 +116,7 @@ func (h *ServiceAccountHandler) Delete(c *gin.Context) {
 
 func (h *ServiceAccountHandler) MintApiKey(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 	accountID := c.Param("accountID")
 
 	objUserID, err := bson.ObjectIDFromHex(userID)
@@ -124,9 +124,9 @@ func (h *ServiceAccountHandler) MintApiKey(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid user"})
 		return
 	}
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 	objAccountID, err := bson.ObjectIDFromHex(accountID)
@@ -183,12 +183,12 @@ func (h *ServiceAccountHandler) MintApiKey(c *gin.Context) {
 }
 
 func (h *ServiceAccountHandler) ListApiKeys(c *gin.Context) {
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 	accountID := c.Param("accountID")
 
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 	objAccountID, err := bson.ObjectIDFromHex(accountID)
@@ -213,7 +213,7 @@ func (h *ServiceAccountHandler) ListApiKeys(c *gin.Context) {
 
 func (h *ServiceAccountHandler) RevokeApiKey(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 	keyID := c.Param("keyID")
 
 	objUserID, err := bson.ObjectIDFromHex(userID)
@@ -221,9 +221,9 @@ func (h *ServiceAccountHandler) RevokeApiKey(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid user"})
 		return
 	}
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 	objKeyID, err := bson.ObjectIDFromHex(keyID)

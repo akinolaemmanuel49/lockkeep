@@ -17,8 +17,8 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-// baselineOrg is the constant organization available to all team tests
-var baselineOrg = &domain.Organization{
+// baselineOrg is the constant workspace available to all team tests
+var baselineOrg = &domain.Workspace{
 	ID:   mocks.MustObjectID(mocks.SampleOrgIDHex),
 	Name: "Acme Corp",
 	Slug: "acme-corp",
@@ -33,18 +33,18 @@ func setupTeamRouter(mockService *mocks.MockTeamService) *gin.Engine {
 	orgAccess := func(c *gin.Context) {
 		c.Set(middleware.CtxKeyOrgID, mocks.SampleOrgIDHex)
 		c.Set(middleware.CtxKeyUserID, mocks.SampleUserIDHex)
-		c.Set("organization", baselineOrg)
+		c.Set("workspace", baselineOrg)
 		c.Next()
 	}
 
 	v2 := r.Group("/api/v2")
-	org := v2.Group("/organizations/:orgSlug")
-	org.Use(orgAccess)
+	workspace := v2.Group("/workspaces/:workspaceSlug")
+	workspace.Use(orgAccess)
 	{
-		org.POST("/teams", h.Create)
-		org.GET("/teams", h.List)
-		org.GET("/teams/:teamSlug", h.Get)
-		org.DELETE("/teams/:teamID", h.Delete)
+		workspace.POST("/teams", h.Create)
+		workspace.GET("/teams", h.List)
+		workspace.GET("/teams/:teamSlug", h.Get)
+		workspace.DELETE("/teams/:teamID", h.Delete)
 	}
 
 	return r
@@ -56,17 +56,17 @@ func TestTeamHandler_Create(t *testing.T) {
 		router := setupTeamRouter(mockSvc)
 
 		team := &domain.Team{
-			ID:             bson.NewObjectID(),
-			OrganizationID: baselineOrg.ID,
-			Name:           "Engineering",
-			Slug:           "engineering",
+			ID:          bson.NewObjectID(),
+			WorkspaceID: baselineOrg.ID,
+			Name:        "Engineering",
+			Slug:        "engineering",
 		}
 
 		mockSvc.On("CreateTeam", mock.Anything, mock.Anything, baselineOrg.ID, "Engineering", "engineering").
 			Return(team, nil).Once()
 
 		body := `{"name":"Engineering","slug":"engineering"}`
-		req := httptest.NewRequest(http.MethodPost, "/api/v2/organizations/acme-corp/teams", bytes.NewBufferString(body))
+		req := httptest.NewRequest(http.MethodPost, "/api/v2/workspaces/acme-corp/teams", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 
 		w := httptest.NewRecorder()
@@ -85,7 +85,7 @@ func TestTeamHandler_Create(t *testing.T) {
 			Return(nil, services.ErrTeamSlugTaken).Once()
 
 		body := `{"name":"Engineering","slug":"engineering"}`
-		req := httptest.NewRequest(http.MethodPost, "/api/v2/organizations/acme-corp/teams", bytes.NewBufferString(body))
+		req := httptest.NewRequest(http.MethodPost, "/api/v2/workspaces/acme-corp/teams", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 
 		w := httptest.NewRecorder()
@@ -103,7 +103,7 @@ func TestTeamHandler_Create(t *testing.T) {
 			Return(nil, services.ErrEntityHasNoRoles).Once()
 
 		body := `{"name":"Engineering","slug":"engineering"}`
-		req := httptest.NewRequest(http.MethodPost, "/api/v2/organizations/acme-corp/teams", bytes.NewBufferString(body))
+		req := httptest.NewRequest(http.MethodPost, "/api/v2/workspaces/acme-corp/teams", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 
 		w := httptest.NewRecorder()
@@ -121,7 +121,7 @@ func TestTeamHandler_Create(t *testing.T) {
 			Return(nil, services.ErrEntityHasInvalidRoles).Once()
 
 		body := `{"name":"Engineering","slug":"engineering"}`
-		req := httptest.NewRequest(http.MethodPost, "/api/v2/organizations/acme-corp/teams", bytes.NewBufferString(body))
+		req := httptest.NewRequest(http.MethodPost, "/api/v2/workspaces/acme-corp/teams", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 
 		w := httptest.NewRecorder()
@@ -136,7 +136,7 @@ func TestTeamHandler_Create(t *testing.T) {
 		router := setupTeamRouter(mockSvc)
 
 		body := `{"slug":"engineering"}`
-		req := httptest.NewRequest(http.MethodPost, "/api/v2/organizations/acme-corp/teams", bytes.NewBufferString(body))
+		req := httptest.NewRequest(http.MethodPost, "/api/v2/workspaces/acme-corp/teams", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 
 		w := httptest.NewRecorder()
@@ -151,7 +151,7 @@ func TestTeamHandler_Create(t *testing.T) {
 		router := setupTeamRouter(mockSvc)
 
 		body := `{"name":"","slug":"engineering"}`
-		req := httptest.NewRequest(http.MethodPost, "/api/v2/organizations/acme-corp/teams", bytes.NewBufferString(body))
+		req := httptest.NewRequest(http.MethodPost, "/api/v2/workspaces/acme-corp/teams", bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 
 		w := httptest.NewRecorder()
@@ -168,14 +168,14 @@ func TestTeamHandler_List(t *testing.T) {
 		router := setupTeamRouter(mockSvc)
 
 		teams := []domain.Team{
-			{ID: bson.NewObjectID(), OrganizationID: baselineOrg.ID, Name: "Engineering", Slug: "engineering"},
-			{ID: bson.NewObjectID(), OrganizationID: baselineOrg.ID, Name: "Design", Slug: "design"},
+			{ID: bson.NewObjectID(), WorkspaceID: baselineOrg.ID, Name: "Engineering", Slug: "engineering"},
+			{ID: bson.NewObjectID(), WorkspaceID: baselineOrg.ID, Name: "Design", Slug: "design"},
 		}
 
-		mockSvc.On("ListTeamsByOrganization", mock.Anything, baselineOrg.ID).
+		mockSvc.On("ListTeamsByWorkspace", mock.Anything, baselineOrg.ID).
 			Return(teams, nil).Once()
 
-		req := httptest.NewRequest(http.MethodGet, "/api/v2/organizations/acme-corp/teams", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v2/workspaces/acme-corp/teams", nil)
 
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -190,10 +190,10 @@ func TestTeamHandler_List(t *testing.T) {
 		mockSvc := new(mocks.MockTeamService)
 		router := setupTeamRouter(mockSvc)
 
-		mockSvc.On("ListTeamsByOrganization", mock.Anything, baselineOrg.ID).
+		mockSvc.On("ListTeamsByWorkspace", mock.Anything, baselineOrg.ID).
 			Return(nil, assert.AnError).Once()
 
-		req := httptest.NewRequest(http.MethodGet, "/api/v2/organizations/acme-corp/teams", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v2/workspaces/acme-corp/teams", nil)
 
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -209,16 +209,16 @@ func TestTeamHandler_Get(t *testing.T) {
 		router := setupTeamRouter(mockSvc)
 
 		team := &domain.Team{
-			ID:             bson.NewObjectID(),
-			OrganizationID: baselineOrg.ID,
-			Name:           "Engineering",
-			Slug:           "engineering",
+			ID:          bson.NewObjectID(),
+			WorkspaceID: baselineOrg.ID,
+			Name:        "Engineering",
+			Slug:        "engineering",
 		}
 
 		mockSvc.On("GetTeamBySlug", mock.Anything, baselineOrg.ID, "engineering").
 			Return(team, nil).Once()
 
-		req := httptest.NewRequest(http.MethodGet, "/api/v2/organizations/acme-corp/teams/engineering", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v2/workspaces/acme-corp/teams/engineering", nil)
 
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -235,7 +235,7 @@ func TestTeamHandler_Get(t *testing.T) {
 		mockSvc.On("GetTeamBySlug", mock.Anything, baselineOrg.ID, "missing").
 			Return(nil, services.ErrTeamNotFound).Once()
 
-		req := httptest.NewRequest(http.MethodGet, "/api/v2/organizations/acme-corp/teams/missing", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v2/workspaces/acme-corp/teams/missing", nil)
 
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -251,7 +251,7 @@ func TestTeamHandler_Get(t *testing.T) {
 		mockSvc.On("GetTeamBySlug", mock.Anything, baselineOrg.ID, "engineering").
 			Return(nil, assert.AnError).Once()
 
-		req := httptest.NewRequest(http.MethodGet, "/api/v2/organizations/acme-corp/teams/engineering", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v2/workspaces/acme-corp/teams/engineering", nil)
 
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -271,7 +271,7 @@ func TestTeamHandler_Delete(t *testing.T) {
 		mockSvc.On("DeleteTeams", mock.Anything, mock.Anything, baselineOrg.ID, []bson.ObjectID{teamID}).
 			Return(nil).Once()
 
-		req := httptest.NewRequest(http.MethodDelete, "/api/v2/organizations/acme-corp/teams/"+teamID.Hex(), nil)
+		req := httptest.NewRequest(http.MethodDelete, "/api/v2/workspaces/acme-corp/teams/"+teamID.Hex(), nil)
 
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -288,7 +288,7 @@ func TestTeamHandler_Delete(t *testing.T) {
 		mockSvc.On("DeleteTeams", mock.Anything, mock.Anything, baselineOrg.ID, []bson.ObjectID{teamID}).
 			Return(services.ErrEntityHasNoRoles).Once()
 
-		req := httptest.NewRequest(http.MethodDelete, "/api/v2/organizations/acme-corp/teams/"+teamID.Hex(), nil)
+		req := httptest.NewRequest(http.MethodDelete, "/api/v2/workspaces/acme-corp/teams/"+teamID.Hex(), nil)
 
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -304,7 +304,7 @@ func TestTeamHandler_Delete(t *testing.T) {
 		mockSvc.On("DeleteTeams", mock.Anything, mock.Anything, baselineOrg.ID, []bson.ObjectID{teamID}).
 			Return(services.ErrEntityHasInvalidRoles).Once()
 
-		req := httptest.NewRequest(http.MethodDelete, "/api/v2/organizations/acme-corp/teams/"+teamID.Hex(), nil)
+		req := httptest.NewRequest(http.MethodDelete, "/api/v2/workspaces/acme-corp/teams/"+teamID.Hex(), nil)
 
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
@@ -317,7 +317,7 @@ func TestTeamHandler_Delete(t *testing.T) {
 		mockSvc := new(mocks.MockTeamService)
 		router := setupTeamRouter(mockSvc)
 
-		req := httptest.NewRequest(http.MethodDelete, "/api/v2/organizations/acme-corp/teams/invalid-id", nil)
+		req := httptest.NewRequest(http.MethodDelete, "/api/v2/workspaces/acme-corp/teams/invalid-id", nil)
 
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)

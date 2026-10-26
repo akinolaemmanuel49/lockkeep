@@ -120,7 +120,7 @@ export default function ApplicationDetail() {
         </div>
       </div>
 
-      {slug && <ApplicationSecrets orgSlug={slug} app={app} />}
+      {slug && <ApplicationSecrets workspaceSlug={slug} app={app} />}
     </div>
   );
 }

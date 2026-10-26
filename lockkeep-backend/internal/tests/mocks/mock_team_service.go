@@ -15,39 +15,39 @@ type MockTeamService struct {
 
 var _ ports.TeamService = (*MockTeamService)(nil)
 
-func (m *MockTeamService) CreateTeam(ctx context.Context, userID bson.ObjectID, orgID bson.ObjectID, name, slug string) (*domain.Team, error) {
-	args := m.Called(ctx, userID, orgID, name, slug)
+func (m *MockTeamService) CreateTeam(ctx context.Context, userID bson.ObjectID, workspaceID bson.ObjectID, name, slug string) (*domain.Team, error) {
+	args := m.Called(ctx, userID, workspaceID, name, slug)
 	if v := args.Get(0); v != nil {
 		return v.(*domain.Team), args.Error(1)
 	}
 	return nil, args.Error(1)
 }
 
-func (m *MockTeamService) GetTeamBySlug(ctx context.Context, orgID bson.ObjectID, slug string) (*domain.Team, error) {
-	args := m.Called(ctx, orgID, slug)
+func (m *MockTeamService) GetTeamBySlug(ctx context.Context, workspaceID bson.ObjectID, slug string) (*domain.Team, error) {
+	args := m.Called(ctx, workspaceID, slug)
 	if v := args.Get(0); v != nil {
 		return v.(*domain.Team), args.Error(1)
 	}
 	return nil, args.Error(1)
 }
 
-func (m *MockTeamService) ListTeamsByOrganization(ctx context.Context, orgID bson.ObjectID) ([]domain.Team, error) {
-	args := m.Called(ctx, orgID)
+func (m *MockTeamService) ListTeamsByWorkspace(ctx context.Context, workspaceID bson.ObjectID) ([]domain.Team, error) {
+	args := m.Called(ctx, workspaceID)
 	if v := args.Get(0); v != nil {
 		return v.([]domain.Team), args.Error(1)
 	}
 	return nil, args.Error(1)
 }
 
-func (m *MockTeamService) UpdateTeam(ctx context.Context, orgID bson.ObjectID, teamID bson.ObjectID) (*domain.Team, error) {
-	args := m.Called(ctx, orgID, teamID)
+func (m *MockTeamService) UpdateTeam(ctx context.Context, workspaceID bson.ObjectID, teamID bson.ObjectID) (*domain.Team, error) {
+	args := m.Called(ctx, workspaceID, teamID)
 	if v := args.Get(0); v != nil {
 		return v.(*domain.Team), args.Error(1)
 	}
 	return nil, args.Error(1)
 }
 
-func (m *MockTeamService) DeleteTeams(ctx context.Context, userID bson.ObjectID, orgID bson.ObjectID, teamIDs []bson.ObjectID) error {
-	args := m.Called(ctx, userID, orgID, teamIDs)
+func (m *MockTeamService) DeleteTeams(ctx context.Context, userID bson.ObjectID, workspaceID bson.ObjectID, teamIDs []bson.ObjectID) error {
+	args := m.Called(ctx, userID, workspaceID, teamIDs)
 	return args.Error(0)
 }

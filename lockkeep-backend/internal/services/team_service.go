@@ -22,9 +22,9 @@ func NewTeamService(teamRepo ports.TeamRepository, membershipRepo ports.Membersh
 	}
 }
 
-func (s *TeamService) CreateTeam(ctx context.Context, userID bson.ObjectID, orgID bson.ObjectID, name, slug string) (*domain.Team, error) {
-	// Verify user is org member with team manage permission
-	membership, err := s.membershipRepo.FindByUserAndOrg(ctx, userID, orgID)
+func (s *TeamService) CreateTeam(ctx context.Context, userID bson.ObjectID, workspaceID bson.ObjectID, name, slug string) (*domain.Team, error) {
+	// Verify user is workspace member with team manage permission
+	membership, err := s.membershipRepo.FindByUserAndWorkspace(ctx, userID, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -35,8 +35,8 @@ func (s *TeamService) CreateTeam(ctx context.Context, userID bson.ObjectID, orgI
 		return nil, ErrEntityHasInvalidRoles
 	}
 
-	// Check slug uniqueness within org
-	existing, err := s.teamRepo.FindBySlug(ctx, orgID, slug)
+	// Check slug uniqueness within workspace
+	existing, err := s.teamRepo.FindBySlug(ctx, workspaceID, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -45,12 +45,12 @@ func (s *TeamService) CreateTeam(ctx context.Context, userID bson.ObjectID, orgI
 	}
 
 	team := &domain.Team{
-		ID:             bson.NewObjectID(),
-		OrganizationID: orgID,
-		Name:           name,
-		Slug:           slug,
-		CreatedAt:      time.Now(),
-		UpdatedAt:      time.Now(),
+		ID:          bson.NewObjectID(),
+		WorkspaceID: workspaceID,
+		Name:        name,
+		Slug:        slug,
+		CreatedAt:   time.Now(),
+		UpdatedAt:   time.Now(),
 	}
 
 	if err := s.teamRepo.Create(ctx, team); err != nil {
@@ -60,8 +60,8 @@ func (s *TeamService) CreateTeam(ctx context.Context, userID bson.ObjectID, orgI
 	return team, nil
 }
 
-func (s *TeamService) GetTeamBySlug(ctx context.Context, orgID bson.ObjectID, slug string) (*domain.Team, error) {
-	team, err := s.teamRepo.FindBySlug(ctx, orgID, slug)
+func (s *TeamService) GetTeamBySlug(ctx context.Context, workspaceID bson.ObjectID, slug string) (*domain.Team, error) {
+	team, err := s.teamRepo.FindBySlug(ctx, workspaceID, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -71,27 +71,27 @@ func (s *TeamService) GetTeamBySlug(ctx context.Context, orgID bson.ObjectID, sl
 	return team, nil
 }
 
-func (s *TeamService) ListTeamsByOrganization(ctx context.Context, orgID bson.ObjectID) ([]domain.Team, error) {
-	return s.teamRepo.FindByOrganization(ctx, orgID)
+func (s *TeamService) ListTeamsByWorkspace(ctx context.Context, workspaceID bson.ObjectID) ([]domain.Team, error) {
+	return s.teamRepo.FindByWorkspace(ctx, workspaceID)
 }
 
 // UpdateTeam is a scoped lookup placeholder: there is no team-update DTO yet,
-// so the method validates the team exists within the organization and returns
+// so the method validates the team exists within the workspace and returns
 // it for callers (e.g. profile views) without mutating anything.
-func (s *TeamService) UpdateTeam(ctx context.Context, orgID bson.ObjectID, teamID bson.ObjectID) (*domain.Team, error) {
+func (s *TeamService) UpdateTeam(ctx context.Context, workspaceID bson.ObjectID, teamID bson.ObjectID) (*domain.Team, error) {
 	team, err := s.teamRepo.FindByID(ctx, teamID)
 	if err != nil {
 		return nil, err
 	}
-	if team == nil || team.OrganizationID != orgID {
+	if team == nil || team.WorkspaceID != workspaceID {
 		return nil, ErrTeamNotFound
 	}
 	return team, nil
 }
 
-func (s *TeamService) DeleteTeams(ctx context.Context, userID bson.ObjectID, orgID bson.ObjectID, teamIDs []bson.ObjectID) error {
+func (s *TeamService) DeleteTeams(ctx context.Context, userID bson.ObjectID, workspaceID bson.ObjectID, teamIDs []bson.ObjectID) error {
 	// Verify permissions
-	membership, err := s.membershipRepo.FindByUserAndOrg(ctx, userID, orgID)
+	membership, err := s.membershipRepo.FindByUserAndWorkspace(ctx, userID, workspaceID)
 	if err != nil {
 		return err
 	}

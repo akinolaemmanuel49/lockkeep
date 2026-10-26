@@ -432,7 +432,7 @@ export default function WorkspaceDetail() {
                   </p>
                 </div>
                 <span className="shrink-0 rounded-full border border-brass-500/25 bg-brass-500/10 px-3 py-1 font-mono text-[0.625rem] uppercase tracking-[0.16em] text-brass-300">
-                  Owner · org:owner
+                  Owner · workspace:owner
                 </span>
               </div>
             </div>

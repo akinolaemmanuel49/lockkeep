@@ -12,20 +12,20 @@ var (
 )
 
 type TierLimits struct {
-	MaxWorkspaces        int
+	MaxWorkspaces          int
 	MaxMembersPerWorkspace int
-	MaxServiceAccounts   int
-	MaxAPIKeysPerSA      int
-	MaxEnvironmentsPerApp int
-	MaxSecretsPerEnv     int
-	AuditLogRetentionDays int
-	SSOEnabled           bool
-	CustomRolesEnabled   bool
-	SIEMExportEnabled    bool
+	MaxServiceAccounts     int
+	MaxAPIKeysPerSA        int
+	MaxEnvironmentsPerApp  int
+	MaxSecretsPerEnv       int
+	AuditLogRetentionDays  int
+	SSOEnabled             bool
+	CustomRolesEnabled     bool
+	SIEMExportEnabled      bool
 }
 
-var TierLimitMap = map[domain.OrgTier]TierLimits{
-	domain.OrgTierFree: {
+var TierLimitMap = map[domain.WorkspaceTier]TierLimits{
+	domain.WorkspaceTierFree: {
 		MaxWorkspaces:          1,
 		MaxMembersPerWorkspace: 3,
 		MaxServiceAccounts:     0,
@@ -37,7 +37,7 @@ var TierLimitMap = map[domain.OrgTier]TierLimits{
 		CustomRolesEnabled:     false,
 		SIEMExportEnabled:      false,
 	},
-	domain.OrgTierPro: {
+	domain.WorkspaceTierPro: {
 		MaxWorkspaces:          5,
 		MaxMembersPerWorkspace: 25,
 		MaxServiceAccounts:     5,
@@ -49,7 +49,7 @@ var TierLimitMap = map[domain.OrgTier]TierLimits{
 		CustomRolesEnabled:     true,
 		SIEMExportEnabled:      false,
 	},
-	domain.OrgTierEnterprise: {
+	domain.WorkspaceTierEnterprise: {
 		MaxWorkspaces:          -1, // unlimited
 		MaxMembersPerWorkspace: -1,
 		MaxServiceAccounts:     -1,
@@ -63,11 +63,11 @@ var TierLimitMap = map[domain.OrgTier]TierLimits{
 	},
 }
 
-func GetTierLimits(tier domain.OrgTier) TierLimits {
+func GetTierLimits(tier domain.WorkspaceTier) TierLimits {
 	if limits, ok := TierLimitMap[tier]; ok {
 		return limits
 	}
-	return TierLimitMap[domain.OrgTierFree]
+	return TierLimitMap[domain.WorkspaceTierFree]
 }
 
 func (l TierLimits) Unlimited() bool {

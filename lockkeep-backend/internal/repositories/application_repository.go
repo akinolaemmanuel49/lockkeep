@@ -21,7 +21,7 @@ func NewApplicationRepository(db *driver.Database) *applicationRepository {
 }
 
 func (r *applicationRepository) EnsureIndexes(ctx context.Context) error {
-	return r.coll.EnsureIndex(ctx, []string{"organization_id", "slug"}, true)
+	return r.coll.EnsureIndex(ctx, []string{"workspace_id", "slug"}, true)
 }
 
 func (r *applicationRepository) Create(ctx context.Context, app *domain.Application) error {
@@ -39,10 +39,10 @@ func (r *applicationRepository) FindByID(ctx context.Context, id bson.ObjectID) 
 	return &app, nil
 }
 
-func (r *applicationRepository) FindBySlug(ctx context.Context, orgID bson.ObjectID, slug string) (*domain.Application, error) {
+func (r *applicationRepository) FindBySlug(ctx context.Context, workspaceID bson.ObjectID, slug string) (*domain.Application, error) {
 	app, err := r.coll.FindOne(ctx, mongo.Query{Filter: map[string]any{
-		"organization_id": orgID,
-		"slug":            slug,
+		"workspace_id": workspaceID,
+		"slug":         slug,
 	}})
 	if err != nil {
 		if errors.Is(err, mongo.ErrNotFound) {
@@ -53,9 +53,9 @@ func (r *applicationRepository) FindBySlug(ctx context.Context, orgID bson.Objec
 	return &app, nil
 }
 
-func (r *applicationRepository) FindByOrganization(ctx context.Context, orgID bson.ObjectID) ([]domain.Application, error) {
+func (r *applicationRepository) FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID) ([]domain.Application, error) {
 	result, err := r.coll.FindMany(ctx,
-		mongo.Query{Filter: map[string]any{"organization_id": orgID}},
+		mongo.Query{Filter: map[string]any{"workspace_id": workspaceID}},
 		[]mongo.SortField{{Field: "name", Order: mongo.Ascending}},
 		mongo.Page{Limit: 100},
 	)

@@ -21,10 +21,10 @@ func NewMembershipRepository(db *driver.Database) *membershipRepository {
 }
 
 func (r *membershipRepository) EnsureIndexes(ctx context.Context) error {
-	if err := r.coll.EnsureIndex(ctx, []string{"user_id", "organization_id"}, true); err != nil {
+	if err := r.coll.EnsureIndex(ctx, []string{"user_id", "workspace_id"}, true); err != nil {
 		return err
 	}
-	if err := r.coll.EnsureIndex(ctx, []string{"organization_id"}, false); err != nil {
+	if err := r.coll.EnsureIndex(ctx, []string{"workspace_id"}, false); err != nil {
 		return err
 	}
 	return r.coll.EnsureIndex(ctx, []string{"user_id"}, false)
@@ -34,10 +34,10 @@ func (r *membershipRepository) Create(ctx context.Context, membership *domain.Me
 	return r.coll.Create(ctx, *membership)
 }
 
-func (r *membershipRepository) FindByUserAndOrg(ctx context.Context, userID, orgID bson.ObjectID) (*domain.Membership, error) {
+func (r *membershipRepository) FindByUserAndWorkspace(ctx context.Context, userID, workspaceID bson.ObjectID) (*domain.Membership, error) {
 	membership, err := r.coll.FindOne(ctx, mongo.Query{Filter: map[string]any{
-		"user_id":         userID,
-		"organization_id": orgID,
+		"user_id":      userID,
+		"workspace_id": workspaceID,
 	}})
 	if err != nil {
 		if errors.Is(err, mongo.ErrNotFound) {
@@ -60,9 +60,9 @@ func (r *membershipRepository) FindByUser(ctx context.Context, userID bson.Objec
 	return result.Data, nil
 }
 
-func (r *membershipRepository) FindByOrganization(ctx context.Context, orgID bson.ObjectID) ([]domain.Membership, error) {
+func (r *membershipRepository) FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID) ([]domain.Membership, error) {
 	result, err := r.coll.FindMany(ctx,
-		mongo.Query{Filter: map[string]any{"organization_id": orgID}},
+		mongo.Query{Filter: map[string]any{"workspace_id": workspaceID}},
 		nil,
 		mongo.Page{Limit: 1000},
 	)
@@ -72,11 +72,11 @@ func (r *membershipRepository) FindByOrganization(ctx context.Context, orgID bso
 	return result.Data, nil
 }
 
-func (r *membershipRepository) UpdateRole(ctx context.Context, userID, orgID bson.ObjectID, roleID domain.RoleID) error {
+func (r *membershipRepository) UpdateRole(ctx context.Context, userID, workspaceID bson.ObjectID, roleID domain.RoleID) error {
 	_, err := r.coll.UpdateOne(ctx,
 		mongo.Query{Filter: map[string]any{
-			"user_id":         userID,
-			"organization_id": orgID,
+			"user_id":      userID,
+			"workspace_id": workspaceID,
 		}},
 		mongo.Update{
 			Set: map[string]any{"role_id": roleID},
@@ -85,11 +85,11 @@ func (r *membershipRepository) UpdateRole(ctx context.Context, userID, orgID bso
 	return err
 }
 
-func (r *membershipRepository) UpdateTeamRoles(ctx context.Context, userID, orgID bson.ObjectID, teamRoles []domain.TeamRole) error {
+func (r *membershipRepository) UpdateTeamRoles(ctx context.Context, userID, workspaceID bson.ObjectID, teamRoles []domain.TeamRole) error {
 	_, err := r.coll.UpdateOne(ctx,
 		mongo.Query{Filter: map[string]any{
-			"user_id":         userID,
-			"organization_id": orgID,
+			"user_id":      userID,
+			"workspace_id": workspaceID,
 		}},
 		mongo.Update{
 			Set: map[string]any{"team_roles": teamRoles},
@@ -98,9 +98,9 @@ func (r *membershipRepository) UpdateTeamRoles(ctx context.Context, userID, orgI
 	return err
 }
 
-func (r *membershipRepository) Delete(ctx context.Context, userID, orgID bson.ObjectID) error {
+func (r *membershipRepository) Delete(ctx context.Context, userID, workspaceID bson.ObjectID) error {
 	return r.coll.DeleteOne(ctx, mongo.Query{Filter: map[string]any{
-		"user_id":         userID,
-		"organization_id": orgID,
+		"user_id":      userID,
+		"workspace_id": workspaceID,
 	}})
 }

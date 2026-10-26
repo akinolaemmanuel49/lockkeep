@@ -10,11 +10,11 @@ const (
 	RoleSystemUser  RoleID = "system:user"
 )
 
-// Organization roles
+// Workspace roles
 const (
-	RoleOrgOwner  RoleID = "org:owner"
-	RoleOrgAdmin  RoleID = "org:admin"
-	RoleOrgMember RoleID = "org:member"
+	RoleWorkspaceOwner  RoleID = "workspace:owner"
+	RoleWorkspaceAdmin  RoleID = "workspace:admin"
+	RoleWorkspaceMember RoleID = "workspace:member"
 )
 
 // Team roles
@@ -27,9 +27,9 @@ const (
 type RoleScope string
 
 const (
-	RoleScopeSystem       RoleScope = "system"
-	RoleScopeOrganization RoleScope = "organization"
-	RoleScopeTeam         RoleScope = "team"
+	RoleScopeSystem    RoleScope = "system"
+	RoleScopeWorkspace RoleScope = "workspace"
+	RoleScopeTeam      RoleScope = "team"
 )
 
 type Role struct {
@@ -45,26 +45,26 @@ type Role struct {
 var RolePermissions = map[RoleID][]Permission{
 	RoleSystemAdmin: {
 		PermSecretRead, PermSecretWrite, PermSecretDelete, PermSecretShare,
-		PermOrgRead, PermOrgManage, PermOrgDelete,
+		PermWorkspaceRead, PermWorkspaceManage, PermWorkspaceDelete,
 		PermTeamRead, PermTeamManage,
 		PermMemberInvite, PermMemberRemove, PermMemberRole,
 	},
 	RoleSystemUser: {
 		PermSecretRead, PermSecretWrite, PermSecretDelete,
 	},
-	RoleOrgOwner: {
+	RoleWorkspaceOwner: {
 		PermSecretRead, PermSecretWrite, PermSecretDelete, PermSecretShare,
-		PermOrgRead, PermOrgManage, PermOrgDelete,
+		PermWorkspaceRead, PermWorkspaceManage, PermWorkspaceDelete,
 		PermTeamRead, PermTeamManage,
 		PermMemberInvite, PermMemberRemove, PermMemberRole,
 	},
-	RoleOrgAdmin: {
+	RoleWorkspaceAdmin: {
 		PermSecretRead, PermSecretWrite, PermSecretDelete, PermSecretShare,
-		PermOrgRead, PermOrgManage,
+		PermWorkspaceRead, PermWorkspaceManage,
 		PermTeamRead, PermTeamManage,
 		PermMemberInvite, PermMemberRemove, PermMemberRole,
 	},
-	RoleOrgMember: {
+	RoleWorkspaceMember: {
 		PermSecretRead,
 	},
 	RoleTeamAdmin: {

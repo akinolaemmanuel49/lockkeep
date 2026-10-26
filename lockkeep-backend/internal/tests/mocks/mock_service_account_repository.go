@@ -30,8 +30,8 @@ func (m *MockServiceAccountRepository) FindByID(ctx context.Context, id bson.Obj
 	return nil, args.Error(1)
 }
 
-func (m *MockServiceAccountRepository) FindByOrganization(ctx context.Context, orgID bson.ObjectID) ([]domain.ServiceAccount, error) {
-	args := m.Called(ctx, orgID)
+func (m *MockServiceAccountRepository) FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID) ([]domain.ServiceAccount, error) {
+	args := m.Called(ctx, workspaceID)
 	return args.Get(0).([]domain.ServiceAccount), args.Error(1)
 }
 

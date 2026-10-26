@@ -12,10 +12,10 @@
 | -------------- | ------------------------------------------- | ----------------- |
 | `User`         | Profile, personal vault metadata            | `users`           |
 | `Identity`     | Authentication credentials (local, OAuth)   | `identities`      |
-| `Organization` | Top-level grouping, settings                | `organizations`   |
-| `Team`         | Sub-grouping within org                     | `teams`           |
-| `Membership`   | User-org-team-role junction                 | `memberships`     |
-| `Role`         | RBAC definitions (system, org, team scopes) | `roles` (seeded)  |
+| `Workspace` | Top-level grouping, settings                | `workspaces`   |
+| `Team`         | Sub-grouping within workspace                     | `teams`           |
+| `Membership`   | User-workspace-team-role junction                 | `memberships`     |
+| `Role`         | RBAC definitions (system, workspace, team scopes) | `roles` (seeded)  |
 | `VaultItem`    | Personal secrets — zero-knowledge           | `vault_items`     |
 | `SharedSecret` | Org/team secrets — server-managed           | `shared_secrets`  |
 | `EncryptedKey` | Org/team encryption keys (wrapped by KMS)   | `encrypted_keys`  |
@@ -112,7 +112,7 @@ internal/
 | ------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | `UserRepository`         | `Create`, `FindByEmail`, `EmailExists`, `FindByID`, `UpdateVaultMetadata`, `UpdateEmail`                    |
 | `IdentityRepository`     | `Create`, `FindByUserID`, `FindByOAuth`, `UpdatePassword`, `RecordLogin`                                    |
-| `OrganizationRepository` | `Create`, `FindByID`, `FindBySlug`, `FindByMember`, `Update`, `Delete`                                      |
+| `WorkspaceRepository` | `Create`, `FindByID`, `FindBySlug`, `FindByMember`, `Update`, `Delete`                                      |
 | `TeamRepository`         | `Create`, `FindByID`, `FindBySlug`, `FindByOrganization`, `Update`, `Delete`                                |
 | `MembershipRepository`   | `Create`, `FindByUserAndOrg`, `FindByUser`, `FindByOrganization`, `UpdateRole`, `UpdateTeamRoles`, `Delete` |
 | `SharedSecretRepository` | `Create`, `FindByID`, `FindByOrganization`, `Update`, `Delete`                                              |
@@ -127,7 +127,7 @@ internal/
 | Middleware                | Applies To                | Purpose                                      |
 | ------------------------- | ------------------------- | -------------------------------------------- |
 | `Auth`                    | All protected routes      | Validate JWT, set `userID` in context        |
-| `RequireOrgAccess`        | Org-scoped routes         | Verify membership, set `orgID`, `membership` |
+| `RequireOrgAccess`        | Org-scoped routes         | Verify membership, set `workspaceID`, `membership` |
 | `RequirePermission(perm)` | Specific routes           | Check role permissions                       |
 | `AuditAccess`             | Shared secret read routes | Auto-log `AuditEvent` before response        |
 
@@ -152,37 +152,37 @@ internal/
 ├── PUT    /me/vault/items/:id   → Update personal VaultItem
 ├── DELETE /me/vault/items/:id   → Delete personal VaultItem
 │
-├── GET    /organizations                    → List my orgs
-├── POST   /organizations                    → Create org (become owner)
-├── GET    /organizations/:orgSlug           → Get org
-├── PATCH  /organizations/:orgSlug           → Update org (admin+)
-├── DELETE /organizations/:orgSlug           → Delete org (owner)
+├── GET    /workspaces                    → List my workspaces
+├── POST   /workspaces                    → Create workspace (become owner)
+├── GET    /workspaces/:workspaceSlug           → Get workspace
+├── PATCH  /workspaces/:workspaceSlug           → Update workspace (admin+)
+├── DELETE /workspaces/:workspaceSlug           → Delete workspace (owner)
 │
-├── GET    /organizations/:orgSlug/members              → List members
-├── POST   /organizations/:orgSlug/members              → Invite member
-├── DELETE /organizations/:orgSlug/members/:userID      → Remove member
-├── PATCH  /organizations/:orgSlug/members/:userID/role   → Change org role
+├── GET    /workspaces/:workspaceSlug/members              → List members
+├── POST   /workspaces/:workspaceSlug/members              → Invite member
+├── DELETE /workspaces/:workspaceSlug/members/:userID      → Remove member
+├── PATCH  /workspaces/:workspaceSlug/members/:userID/role   → Change workspace role
 │
-├── GET    /organizations/:orgSlug/teams                  → List teams
-├── POST   /organizations/:orgSlug/teams                  → Create team
-├── GET    /organizations/:orgSlug/teams/:teamSlug        → Get team
-├── PATCH  /organizations/:orgSlug/teams/:teamSlug        → Update team
-├── DELETE /organizations/:orgSlug/teams/:teamSlug        → Delete team
+├── GET    /workspaces/:workspaceSlug/teams                  → List teams
+├── POST   /workspaces/:workspaceSlug/teams                  → Create team
+├── GET    /workspaces/:workspaceSlug/teams/:teamSlug        → Get team
+├── PATCH  /workspaces/:workspaceSlug/teams/:teamSlug        → Update team
+├── DELETE /workspaces/:workspaceSlug/teams/:teamSlug        → Delete team
 │
-├── GET    /organizations/:orgSlug/teams/:teamSlug/members           → List team members
-├── POST   /organizations/:orgSlug/teams/:teamSlug/members             → Add to team
-├── DELETE /organizations/:orgSlug/teams/:teamSlug/members/:userID   → Remove from team
+├── GET    /workspaces/:workspaceSlug/teams/:teamSlug/members           → List team members
+├── POST   /workspaces/:workspaceSlug/teams/:teamSlug/members             → Add to team
+├── DELETE /workspaces/:workspaceSlug/teams/:teamSlug/members/:userID   → Remove from team
 │
-├── GET    /organizations/:orgSlug/secrets               → Org-wide secrets
-├── POST   /organizations/:orgSlug/secrets               → Create org secret
+├── GET    /workspaces/:workspaceSlug/secrets               → Org-wide secrets
+├── POST   /workspaces/:workspaceSlug/secrets               → Create workspace secret
 │
-├── GET    /organizations/:orgSlug/teams/:teamSlug/secrets             → Team secrets
-├── POST   /organizations/:orgSlug/teams/:teamSlug/secrets             → Create team secret
-├── GET    /organizations/:orgSlug/teams/:teamSlug/secrets/:id         → Get secret (audited)
-├── PUT    /organizations/:orgSlug/teams/:teamSlug/secrets/:id         → Update secret
-├── DELETE /organizations/:orgSlug/teams/:teamSlug/secrets/:id         → Delete secret
+├── GET    /workspaces/:workspaceSlug/teams/:teamSlug/secrets             → Team secrets
+├── POST   /workspaces/:workspaceSlug/teams/:teamSlug/secrets             → Create team secret
+├── GET    /workspaces/:workspaceSlug/teams/:teamSlug/secrets/:id         → Get secret (audited)
+├── PUT    /workspaces/:workspaceSlug/teams/:teamSlug/secrets/:id         → Update secret
+├── DELETE /workspaces/:workspaceSlug/teams/:teamSlug/secrets/:id         → Delete secret
 │
-├── GET    /audit/organization/:orgSlug                  → Org audit log (admin+)
+├── GET    /audit/organization/:workspaceSlug                  → Org audit log (admin+)
 ├── GET    /audit/user                                   → My audit log
 │
 └── GET    /crypto-policy/current                        → Current policy (public)
@@ -196,11 +196,11 @@ internal/
 | Decision                                              | Why                                                                            |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------ |
 | **User and Identity separate**                        | One user can have multiple auth methods; auth concerns don't leak into profile |
-| **No `TenantID` on User**                             | Users exist independently of orgs; Slack model                                 |
-| **No `UserType` enum**                                | Replaced by `Role` system with scopes (system, org, team)                      |
-| **Membership as junction**                            | Clean many-to-many; one doc per user-org pair                                  |
+| **No `TenantID` on User**                             | Users exist independently of workspaces; Slack model                                 |
+| **No `UserType` enum**                                | Replaced by `Role` system with scopes (system, workspace, team)                      |
+| **Membership as junction**                            | Clean many-to-many; one doc per user-workspace pair                                  |
 | **Team roles nested in Membership**                   | Avoids separate collection; index `team_roles.team_id`                         |
-| **Slug-based URLs**                                   | Human-readable, cacheable: `/orgs/acme/teams/engineering`                      |
+| **Slug-based URLs**                                   | Human-readable, cacheable: `/workspaces/acme/teams/engineering`                      |
 | **Path versioning in one binary**                     | Simpler ops; `/api/v2/` prefix                                                 |
 | **Collection wrapper**                                | Business language over MongoDB; swappable backend                              |
 | **Audit auto-logged on secret access**                | Immutable, server-enforced; not client-reported                                |
@@ -229,7 +229,7 @@ Server never sees plaintext, cannot decrypt
 ## Data Flow: Shared Secret (Server-Managed)
 
 ```
-User requests secret via GET /orgs/:org/teams/:team/secrets/:id
+User requests secret via GET /workspaces/:workspace/teams/:team/secrets/:id
         │
         ▼
 Auth middleware validates JWT
@@ -244,7 +244,7 @@ RequirePermission checks role
 Audit middleware logs access event
         │
         ▼
-Fetch EncryptedKey for org/team
+Fetch EncryptedKey for workspace/team
         │
         ▼
 KMS decrypts EncryptedKey → plaintext key
@@ -269,13 +269,13 @@ Key evicted from memory
 | `users`          | `username` unique                               | Profile uniqueness          |
 | `identities`     | `user_id`                                       | Find user's auth methods    |
 | `identities`     | `auth_method + auth_provider_id` partial unique | OAuth deduplication         |
-| `memberships`    | `user_id + organization_id` unique              | One membership per user-org |
-| `memberships`    | `organization_id`                               | List org members            |
-| `memberships`    | `user_id`                                       | List user's orgs            |
+| `memberships`    | `user_id + organization_id` unique              | One membership per user-workspace |
+| `memberships`    | `organization_id`                               | List workspace members            |
+| `memberships`    | `user_id`                                       | List user's workspaces            |
 | `memberships`    | `team_roles.team_id`                            | Find team members           |
-| `organizations`  | `slug` unique                                   | URL lookup                  |
+| `workspaces`  | `slug` unique                                   | URL lookup                  |
 | `teams`          | `organization_id + slug` unique                 | Scoped lookup               |
-| `shared_secrets` | `organization_id + team_id`                     | List org/team secrets       |
+| `shared_secrets` | `organization_id + team_id`                     | List workspace/team secrets       |
 | `audit_events`   | `resource_id + timestamp` desc                  | Audit queries               |
 | `audit_events`   | `user_id + timestamp` desc                      | User history                |
 | `audit_events`   | `organization_id + timestamp` desc              | Org audit                   |
@@ -288,7 +288,7 @@ Key evicted from memory
 | Topic                                             | Status                                          |
 | ------------------------------------------------- | ----------------------------------------------- |
 | KMS integration (AWS KMS, HashiCorp Vault, local) | TBD — interface defined, implementation pending |
-| Key rotation for org/team secrets                 | Schema supports `KeyVersion`, logic pending     |
+| Key rotation for workspace/team secrets                 | Schema supports `KeyVersion`, logic pending     |
 | Client-side group encryption (advanced)           | Schema designed for, not implemented            |
 | Real-time audit streaming                         | Out of scope for MVP                            |
 | Secret versioning / history                       | Out of scope for MVP                            |

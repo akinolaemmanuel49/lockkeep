@@ -32,7 +32,7 @@ func (m *MockAuditRepository) FindByUser(ctx context.Context, userID bson.Object
 	return args.Get(0).([]domain.AuditEvent), args.Error(1)
 }
 
-func (m *MockAuditRepository) FindByOrganization(ctx context.Context, orgID bson.ObjectID, limit int) ([]domain.AuditEvent, error) {
-	args := m.Called(ctx, orgID, limit)
+func (m *MockAuditRepository) FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID, limit int) ([]domain.AuditEvent, error) {
+	args := m.Called(ctx, workspaceID, limit)
 	return args.Get(0).([]domain.AuditEvent), args.Error(1)
 }

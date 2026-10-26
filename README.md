@@ -15,7 +15,7 @@ LockKeep is a self-hosted, zero-knowledge secrets manager built with security-fi
 - **Modern KDF Support** — Pluggable key derivation: `scrypt` and `argon2id`.
 - **OAuth2 Authentication** — Managed via Auth0 with JWT access tokens (session storage) and refresh tokens (HTTP-only cookies).
 - **Production-Ready Infrastructure** — Docker containerization, Traefik load balancing, and MongoDB replica sets for high availability.
-- **Organizations & Shared Secrets (in progress)** — Org/team RBAC, server-managed shared secrets (KMS-backed), and machine-to-machine *environment-var injection* with secrets decrypted on the client. See [PLAN-ORGANIZATIONS.md](./PLAN-ORGANIZATIONS.md).
+- **Workspaces & Shared Secrets** — Workspace/team RBAC, server-managed shared secrets (KMS-backed), and machine-to-machine *environment-var injection* with secrets decrypted on the client. Tiered limits (free/pro/enterprise) enforced at API layer. See [WORKSPACES-FEATURE.md](./WORKSPACES-FEATURE.md).
 
 ---
 

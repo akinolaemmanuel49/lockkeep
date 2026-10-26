@@ -54,10 +54,10 @@ func (r *auditEventRepository) FindByUser(ctx context.Context, userID bson.Objec
 	return result.Data, nil
 }
 
-func (r *auditEventRepository) FindByOrganization(ctx context.Context, orgID bson.ObjectID, limit int) ([]domain.AuditEvent, error) {
+func (r *auditEventRepository) FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID, limit int) ([]domain.AuditEvent, error) {
 	result, err := r.coll.FindMany(ctx,
 		mongo.Query{Filter: map[string]any{
-			"organization_id": orgID,
+			"workspace_id": workspaceID,
 		}},
 		[]mongo.SortField{{Field: "timestamp", Order: mongo.Descending}},
 		mongo.Page{Limit: limit},

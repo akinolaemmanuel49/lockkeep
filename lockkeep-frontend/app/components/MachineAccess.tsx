@@ -19,7 +19,7 @@ import { useToast } from "~/providers/toast";
 import Nameplate from "./Nameplate";
 
 interface MachineAccessProps {
-  orgSlug: string;
+  workspaceSlug: string;
   app: WorkspaceApplication;
   env: WorkspaceEnvironment | null;
 }
@@ -60,7 +60,7 @@ function KeyRow({
 }
 
 export default function MachineAccess({
-  orgSlug,
+  workspaceSlug,
   app,
   env,
 }: MachineAccessProps) {
@@ -98,7 +98,7 @@ export default function MachineAccess({
     (async () => {
       setAccountsError(null);
       try {
-        const items = await fetchServiceAccounts(orgSlug);
+        const items = await fetchServiceAccounts(workspaceSlug);
         if (cancelled) return;
         setAccounts(items);
       } catch (err) {
@@ -114,7 +114,7 @@ export default function MachineAccess({
     return () => {
       cancelled = true;
     };
-  }, [orgSlug]);
+  }, [workspaceSlug]);
 
   // A minted key is bound to the selected environment; reset when it changes.
   useEffect(() => {
@@ -130,7 +130,7 @@ export default function MachineAccess({
     setKeysLoadingId(accountId);
     setKeysError(null);
     try {
-      const keys = await fetchApiKeys(orgSlug, accountId);
+      const keys = await fetchApiKeys(workspaceSlug, accountId);
       setKeysByAccount((m) => ({ ...m, [accountId]: keys }));
     } catch (err) {
       setKeysError(err instanceof Error ? err.message : "Failed to load keys");
@@ -153,7 +153,7 @@ export default function MachineAccess({
     if (!accountName.trim()) return;
     setIsCreating(true);
     try {
-      const created = await createServiceAccount(orgSlug, {
+      const created = await createServiceAccount(workspaceSlug, {
         name: accountName.trim(),
         description: accountDescription.trim() || undefined,
       });
@@ -178,7 +178,7 @@ export default function MachineAccess({
     );
     if (!confirmed) return;
     try {
-      await deleteServiceAccount(orgSlug, account.id);
+      await deleteServiceAccount(workspaceSlug, account.id);
       addToast("Service account deleted", "success");
       setAccounts((items) => items.filter((a) => a.id !== account.id));
       if (expandedId === account.id) setExpandedId(null);
@@ -195,7 +195,7 @@ export default function MachineAccess({
     setMintingId(account.id);
     setRawKeyNote(null);
     try {
-      const { apiKey } = await mintApiKey(orgSlug, account.id, {
+      const { apiKey } = await mintApiKey(workspaceSlug, account.id, {
         applicationSlug: app.slug,
         environmentSlug: env.slug,
         scopes: ["secrets:read"],
@@ -229,7 +229,7 @@ export default function MachineAccess({
     );
     if (!confirmed) return;
     try {
-      await revokeApiKey(orgSlug, account.id, key.id);
+      await revokeApiKey(workspaceSlug, account.id, key.id);
       addToast("API key revoked", "success");
       await loadKeys(account.id);
     } catch (err) {

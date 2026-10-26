@@ -8,13 +8,13 @@ import type {
 import { authFetch } from "./core";
 
 const orgBase = (slug: string) =>
-  `${config.LOCKKEEP_API_URI}/organizations/${encodeURIComponent(slug)}`;
+  `${config.LOCKKEEP_API_URI}/workspaces/${encodeURIComponent(slug)}`;
 
-const accountsBase = (orgSlug: string) =>
-  `${orgBase(orgSlug)}/service-accounts`;
+const accountsBase = (workspaceSlug: string) =>
+  `${orgBase(workspaceSlug)}/service-accounts`;
 
-const accountBase = (orgSlug: string, accountId: string) =>
-  `${accountsBase(orgSlug)}/${encodeURIComponent(accountId)}`;
+const accountBase = (workspaceSlug: string, accountId: string) =>
+  `${accountsBase(workspaceSlug)}/${encodeURIComponent(accountId)}`;
 
 async function asError(res: Response, fallback: string): Promise<Error> {
   try {
@@ -26,19 +26,19 @@ async function asError(res: Response, fallback: string): Promise<Error> {
 }
 
 export async function fetchServiceAccounts(
-  orgSlug: string,
+  workspaceSlug: string,
 ): Promise<ServiceAccount[]> {
-  const res = await authFetch(accountsBase(orgSlug), { method: "GET" });
+  const res = await authFetch(accountsBase(workspaceSlug), { method: "GET" });
   if (!res.ok) throw await asError(res, "Failed to fetch service accounts");
   const data = await res.json();
   return data.serviceAccounts ?? [];
 }
 
 export async function createServiceAccount(
-  orgSlug: string,
+  workspaceSlug: string,
   input: { name: string; description?: string },
 ): Promise<ServiceAccount> {
-  const res = await authFetch(accountsBase(orgSlug), {
+  const res = await authFetch(accountsBase(workspaceSlug), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -49,20 +49,20 @@ export async function createServiceAccount(
 }
 
 export async function deleteServiceAccount(
-  orgSlug: string,
+  workspaceSlug: string,
   accountId: string,
 ): Promise<void> {
-  const res = await authFetch(accountBase(orgSlug, accountId), {
+  const res = await authFetch(accountBase(workspaceSlug, accountId), {
     method: "DELETE",
   });
   if (!res.ok) throw await asError(res, "Failed to delete service account");
 }
 
 export async function fetchApiKeys(
-  orgSlug: string,
+  workspaceSlug: string,
   accountId: string,
 ): Promise<ApiKeyRecord[]> {
-  const res = await authFetch(`${accountBase(orgSlug, accountId)}/api-keys`, {
+  const res = await authFetch(`${accountBase(workspaceSlug, accountId)}/api-keys`, {
     method: "GET",
   });
   if (!res.ok) throw await asError(res, "Failed to fetch API keys");
@@ -71,7 +71,7 @@ export async function fetchApiKeys(
 }
 
 export async function mintApiKey(
-  orgSlug: string,
+  workspaceSlug: string,
   accountId: string,
   input: {
     applicationSlug: string;
@@ -80,7 +80,7 @@ export async function mintApiKey(
     expiresAt?: string;
   },
 ): Promise<MintedApiKey> {
-  const res = await authFetch(`${accountBase(orgSlug, accountId)}/api-keys`, {
+  const res = await authFetch(`${accountBase(workspaceSlug, accountId)}/api-keys`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -91,12 +91,12 @@ export async function mintApiKey(
 }
 
 export async function revokeApiKey(
-  orgSlug: string,
+  workspaceSlug: string,
   accountId: string,
   keyId: string,
 ): Promise<void> {
   const res = await authFetch(
-    `${accountBase(orgSlug, accountId)}/api-keys/${encodeURIComponent(keyId)}`,
+    `${accountBase(workspaceSlug, accountId)}/api-keys/${encodeURIComponent(keyId)}`,
     { method: "DELETE" },
   );
   if (!res.ok) throw await asError(res, "Failed to revoke API key");

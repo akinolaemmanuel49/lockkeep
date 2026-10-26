@@ -3,7 +3,7 @@ import type { Workspace, WorkspaceTeam } from "~/types";
 import { authFetch } from "./core";
 
 export async function fetchWorkspaces(): Promise<Workspace[]> {
-  const res = await authFetch(`${config.LOCKKEEP_API_URI}/organizations`, {
+  const res = await authFetch(`${config.LOCKKEEP_API_URI}/workspaces`, {
     method: "GET",
   });
 
@@ -13,14 +13,14 @@ export async function fetchWorkspaces(): Promise<Workspace[]> {
   }
 
   const data = await res.json();
-  return data.organizations ?? [];
+  return data.workspaces ?? [];
 }
 
 export async function createWorkspace(input: {
   name: string;
   slug: string;
 }): Promise<Workspace> {
-  const res = await authFetch(`${config.LOCKKEEP_API_URI}/organizations`, {
+  const res = await authFetch(`${config.LOCKKEEP_API_URI}/workspaces`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -32,12 +32,12 @@ export async function createWorkspace(input: {
   }
 
   const data = await res.json();
-  return data.organization;
+  return data.workspace;
 }
 
 export async function fetchWorkspace(slug: string): Promise<Workspace> {
   const res = await authFetch(
-    `${config.LOCKKEEP_API_URI}/organizations/${encodeURIComponent(slug)}`,
+    `${config.LOCKKEEP_API_URI}/workspaces/${encodeURIComponent(slug)}`,
     { method: "GET" },
   );
 
@@ -47,14 +47,14 @@ export async function fetchWorkspace(slug: string): Promise<Workspace> {
   }
 
   const data = await res.json();
-  return data.organization;
+  return data.workspace;
 }
 
 export async function fetchWorkspaceTeams(
   slug: string,
 ): Promise<WorkspaceTeam[]> {
   const res = await authFetch(
-    `${config.LOCKKEEP_API_URI}/organizations/${encodeURIComponent(slug)}/teams`,
+    `${config.LOCKKEEP_API_URI}/workspaces/${encodeURIComponent(slug)}/teams`,
     { method: "GET" },
   );
 
@@ -72,7 +72,7 @@ export async function createWorkspaceTeam(
   input: { name: string; slug: string },
 ): Promise<WorkspaceTeam> {
   const res = await authFetch(
-    `${config.LOCKKEEP_API_URI}/organizations/${encodeURIComponent(slug)}/teams`,
+    `${config.LOCKKEEP_API_URI}/workspaces/${encodeURIComponent(slug)}/teams`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -94,7 +94,7 @@ export async function updateWorkspace(
   input: { name?: string; slug?: string },
 ): Promise<Workspace> {
   const res = await authFetch(
-    `${config.LOCKKEEP_API_URI}/organizations/${encodeURIComponent(slug)}`,
+    `${config.LOCKKEEP_API_URI}/workspaces/${encodeURIComponent(slug)}`,
     {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -108,12 +108,12 @@ export async function updateWorkspace(
   }
 
   const data = await res.json();
-  return data.organization;
+  return data.workspace;
 }
 
 export async function deleteWorkspace(slug: string): Promise<void> {
   const res = await authFetch(
-    `${config.LOCKKEEP_API_URI}/organizations/${encodeURIComponent(slug)}`,
+    `${config.LOCKKEEP_API_URI}/workspaces/${encodeURIComponent(slug)}`,
     { method: "DELETE" },
   );
 

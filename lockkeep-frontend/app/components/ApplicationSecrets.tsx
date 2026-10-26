@@ -70,12 +70,12 @@ interface DraftSecretRow {
 }
 
 interface ApplicationSecretsProps {
-  orgSlug: string;
+  workspaceSlug: string;
   app: WorkspaceApplication;
 }
 
 export default function ApplicationSecrets({
-  orgSlug,
+  workspaceSlug,
   app,
 }: ApplicationSecretsProps) {
   const { addToast } = useToast();
@@ -123,7 +123,7 @@ export default function ApplicationSecrets({
     (async () => {
       setEnvError(null);
       try {
-        const envs = await fetchEnvironments(orgSlug, app.slug);
+        const envs = await fetchEnvironments(workspaceSlug, app.slug);
         if (cancelled) return;
         setEnvironments(envs);
         setSelectedEnvSlug((current) =>
@@ -142,7 +142,7 @@ export default function ApplicationSecrets({
     return () => {
       cancelled = true;
     };
-  }, [orgSlug, app.id]);
+  }, [workspaceSlug, app.id]);
 
   const selectedEnv =
     environments.find((e) => e.slug === selectedEnvSlug) ?? null;
@@ -153,7 +153,7 @@ export default function ApplicationSecrets({
     (async () => {
       setSecretError(null);
       try {
-        const res = await fetchSecrets(orgSlug, app.slug, selectedEnv.slug, { page, limit: 5 });
+        const res = await fetchSecrets(workspaceSlug, app.slug, selectedEnv.slug, { page, limit: 5 });
         if (cancelled) return;
         setSecrets(res.secrets);
         setHasMore(res.meta?.hasMore ?? false);
@@ -170,7 +170,7 @@ export default function ApplicationSecrets({
     return () => {
       cancelled = true;
     };
-  }, [orgSlug, app.slug, selectedEnv, page]);
+  }, [workspaceSlug, app.slug, selectedEnv, page]);
 
   const resetSecrets = () => {
     setSecrets([]);
@@ -217,7 +217,7 @@ export default function ApplicationSecrets({
     if (!envForm.name.trim() || !envForm.slug.trim()) return;
     setIsSavingEnv(true);
     try {
-      const created = await createEnvironment(orgSlug, app.slug, {
+      const created = await createEnvironment(workspaceSlug, app.slug, {
         name: envForm.name.trim(),
         slug: slugify(envForm.slug),
         isProtected: envForm.isProtected,
@@ -240,7 +240,7 @@ export default function ApplicationSecrets({
 
   const handleDeleteEnv = async (env: WorkspaceEnvironment) => {
     try {
-      await deleteEnvironment(orgSlug, app.slug, env.slug);
+      await deleteEnvironment(workspaceSlug, app.slug, env.slug);
       addToast("Environment deleted", "success");
       setEnvironments((envs) => {
         const next = envs.filter((e) => e.slug !== env.slug);
@@ -270,7 +270,7 @@ export default function ApplicationSecrets({
       setIsSavingSecret(true);
       try {
         const saved = await updateSecret(
-          orgSlug,
+          workspaceSlug,
           app.slug,
           selectedEnv.slug,
           editingKey,
@@ -294,13 +294,13 @@ export default function ApplicationSecrets({
     if (!secretForm.key.trim()) return;
     setIsSavingSecret(true);
     try {
-      await createSecret(orgSlug, app.slug, selectedEnv.slug, {
+      await createSecret(workspaceSlug, app.slug, selectedEnv.slug, {
         key: secretForm.key.trim(),
         kind: secretForm.kind,
         value: secretForm.value,
       });
       addToast("Secret saved", "success");
-      const items = await fetchSecrets(orgSlug, app.slug, selectedEnv.slug);
+      const items = await fetchSecrets(workspaceSlug, app.slug, selectedEnv.slug);
       setSecrets(Array.isArray(items) ? items : (items as any).secrets ?? []);
       closeSecretForm();
     } catch (err) {
@@ -315,7 +315,7 @@ export default function ApplicationSecrets({
   const handleDeleteSecret = async (s: WorkspaceEnvSecret) => {
     if (!selectedEnv) return;
     try {
-      await deleteSecret(orgSlug, app.slug, selectedEnv.slug, s.key);
+      await deleteSecret(workspaceSlug, app.slug, selectedEnv.slug, s.key);
       addToast("Secret deleted", "success");
       setSecrets((items) => items.filter((x) => x.key !== s.key));
       setRevealed((r) => {
@@ -345,7 +345,7 @@ export default function ApplicationSecrets({
   const openDraftFromEnv = async (source: WorkspaceEnvironment) => {
     setBatchError(null);
     try {
-      const sourceRes = await fetchSecrets(orgSlug, app.slug, source.slug, { all: true });
+      const sourceRes = await fetchSecrets(workspaceSlug, app.slug, source.slug, { all: true });
       const sourceSecrets = Array.isArray(sourceRes) ? sourceRes : (sourceRes as any).secrets ?? [];
       const rows: DraftSecretRow[] = [];
       let skipped = 0;
@@ -438,7 +438,7 @@ export default function ApplicationSecrets({
     setBatchError(null);
     try {
       for (const row of draftRows) {
-        await createSecret(orgSlug, app.slug, selectedEnv.slug, {
+        await createSecret(workspaceSlug, app.slug, selectedEnv.slug, {
           key: row.key.trim(),
           kind: row.kind,
           value: row.value,
@@ -448,7 +448,7 @@ export default function ApplicationSecrets({
         `Created ${draftRows.length} secret${draftRows.length === 1 ? "" : "s"} in ${selectedEnv.slug}`,
         "success",
       );
-      const items = await fetchSecrets(orgSlug, app.slug, selectedEnv.slug);
+      const items = await fetchSecrets(workspaceSlug, app.slug, selectedEnv.slug);
       setSecrets(Array.isArray(items) ? items : (items as any).secrets ?? []);
       closeBatch();
     } catch (err) {
@@ -963,7 +963,7 @@ export default function ApplicationSecrets({
 
       {selectedEnv && (
         <div className="mt-5">
-          <MachineAccess orgSlug={orgSlug} app={app} env={selectedEnv} />
+          <MachineAccess workspaceSlug={workspaceSlug} app={app} env={selectedEnv} />
         </div>
       )}
     </>

@@ -1,15 +1,15 @@
 # LockKeep Workspaces Feature — Documentation & Gap Analysis
 
-> Current state: `ui/v2` branch merged with `fix/org-service-rollback-cascade` (secrets pagination + frontend formatting). This doc reflects the codebase as of commit `86cfaef` on `ui/v2`.
+> Current state: `refactor/workspaces-full-refactor` branch — **refactor complete**: both frontend and backend now use "workspace" terminology consistently. This doc reflects the codebase after the organization→workspace rename.
 
 ---
 
 ## 1. Feature Overview
 
-Workspaces are the **multi-user/shared-secrets layer** of LockKeep. They map 1:1 to **Organizations** in the backend API.
+Workspaces are the **multi-user/shared-secrets layer** of LockKeep. The terminology is now unified:
 
 - **Frontend term**: Workspace (user-facing)
-- **Backend term**: Organization (API, database)
+- **Backend term**: Workspace (API, database, code)
 - **Purpose**: Team collaboration on shared secrets with RBAC, audit logging, and machine-to-machine (M2M) environment-variable injection.
 
 ---
@@ -17,20 +17,21 @@ Workspaces are the **multi-user/shared-secrets layer** of LockKeep. They map 1:1
 ## 2. Data Model (Frontend Types)
 
 ```typescript
-// Core workspace (organization)
+// Core workspace
 Workspace {
   id: string
   name: string
   slug: string
   ownerId: string
   settings: { require2FA: boolean; defaultTeamRole: string }
+  tier: WorkspaceTier        // "free" | "pro" | "enterprise"
   createdAt, updatedAt: ISO8601
 }
 
 // Teams inside a workspace
 WorkspaceTeam {
   id: string
-  organizationId: string
+  workspaceId: string        // was organizationId
   name: string
   slug: string
   createdAt, updatedAt: ISO8601
@@ -39,7 +40,7 @@ WorkspaceTeam {
 // Applications (projects) inside a workspace
 WorkspaceApplication {
   id: string
-  organizationId: string
+  workspaceId: string        // was organizationId
   name: string
   slug: string
   description?: string
@@ -50,11 +51,11 @@ WorkspaceApplication {
 // Environments (dev/staging/prod) inside an application
 WorkspaceEnvironment {
   id: string
-  organizationId: string
+  workspaceId: string        // was organizationId
   applicationId: string
   name: string
   slug: string
-  isProtected: boolean  // prod environments flagged
+  isProtected: boolean
   createdBy: string
   createdAt, updatedAt: ISO8601
 }
@@ -65,7 +66,7 @@ WorkspaceEnvSecret {
   key: string
   kind: SharedSecretKind
   version: number
-  value?: string        // plaintext (server decrypts for human API)
+  value?: string
   createdAt, updatedAt: ISO8601
 }
 ```
@@ -76,18 +77,18 @@ WorkspaceEnvSecret {
 
 | Frontend Function | Backend Route | Auth | RBAC |
 |-------------------|---------------|------|------|
-| `fetchWorkspaces()` | `GET /api/v2/organizations` | JWT | — |
-| `createWorkspace()` | `POST /api/v2/organizations` | JWT | — |
-| `fetchWorkspace(slug)` | `GET /api/v2/organizations/:orgSlug` | JWT | RequireOrgAccess |
-| `updateWorkspace()` | `PATCH /api/v2/organizations/:orgSlug` | JWT | Owner or PermOrgManage |
-| `deleteWorkspace()` | `DELETE /api/v2/organizations/:orgSlug` | JWT | Owner only |
-| `fetchWorkspaceTeams()` | `GET /api/v2/organizations/:orgSlug/teams` | JWT | RequireOrgAccess |
-| `createWorkspaceTeam()` | `POST /api/v2/organizations/:orgSlug/teams` | JWT | PermTeamManage |
-| `fetchApplications()` | `GET /api/v2/organizations/:orgSlug/applications` | JWT | RequireOrgAccess |
-| `createApplication()` | `POST /api/v2/organizations/:orgSlug/applications` | JWT | PermSecretWrite |
-| `fetchEnvironments()` | `GET /api/v2/organizations/:orgSlug/applications/:appSlug/environments` | JWT | RequireOrgAccess |
-| `createEnvironment()` | `POST /api/v2/organizations/:orgSlug/applications/:appSlug/environments` | JWT | PermSecretWrite |
-| `fetchSecrets()` | `GET /api/v2/organizations/:orgSlug/applications/:appSlug/environments/:envSlug/secrets` | JWT | RequireOrgAccess |
+| `fetchWorkspaces()` | `GET /api/v2/workspaces` | JWT | — |
+| `createWorkspace()` | `POST /api/v2/workspaces` | JWT | — |
+| `fetchWorkspace(slug)` | `GET /api/v2/workspaces/:workspaceSlug` | JWT | RequireOrgAccess |
+| `updateWorkspace()` | `PATCH /api/v2/workspaces/:workspaceSlug` | JWT | Owner or PermWorkspaceManage |
+| `deleteWorkspace()` | `DELETE /api/v2/workspaces/:workspaceSlug` | JWT | Owner only |
+| `fetchWorkspaceTeams()` | `GET /api/v2/workspaces/:workspaceSlug/teams` | JWT | RequireOrgAccess |
+| `createWorkspaceTeam()` | `POST /api/v2/workspaces/:workspaceSlug/teams` | JWT | PermTeamManage |
+| `fetchApplications()` | `GET /api/v2/workspaces/:workspaceSlug/applications` | JWT | RequireOrgAccess |
+| `createApplication()` | `POST /api/v2/workspaces/:workspaceSlug/applications` | JWT | PermSecretWrite |
+| `fetchEnvironments()` | `GET /api/v2/workspaces/:workspaceSlug/applications/:appSlug/environments` | JWT | RequireOrgAccess |
+| `createEnvironment()` | `POST /api/v2/workspaces/:workspaceSlug/applications/:appSlug/environments` | JWT | PermSecretWrite |
+| `fetchSecrets()` | `GET /api/v2/workspaces/:workspaceSlug/applications/:appSlug/environments/:envSlug/secrets` | JWT | RequireOrgAccess |
 | `createSecret()` | `POST /api/v2/.../secrets` | JWT | PermSecretWrite |
 | `updateSecret()` | `PUT /api/v2/.../secrets/:key` | JWT | PermSecretWrite |
 | `deleteSecret()` | `DELETE /api/v2/.../secrets/:key` | JWT | PermSecretWrite |
@@ -106,7 +107,7 @@ WorkspaceEnvSecret {
 
 Components:
 - `Workspaces.tsx` — list + create
-- `workspace.$slug.tsx` — detail, teams CRUD, owner actions (edit/delete)
+- `workspace.$slug.tsx` — detail, teams CRUD, owner actions (edit/delete), tier badge + upgrade prompt
 - `WorkspaceApplications.tsx` — embedded in detail; applications CRUD
 - `workspace.$slug.applications.$appSlug.tsx` — secrets management via `ApplicationSecrets.tsx`
 - `ApplicationSecrets.tsx` — full secrets CRUD with pagination (5/page), batch import, replication from other envs
@@ -116,7 +117,7 @@ Components:
 ## 5. Implemented Features (✅ Done)
 
 - [x] Workspace CRUD (create, read, update, delete)
-- [x] Workspace list with owner badge
+- [x] Workspace list with tier badge
 - [x] Team CRUD inside workspace
 - [x] Application CRUD (name, slug, description)
 - [x] Environment CRUD (name, slug, isProtected flag)
@@ -129,6 +130,14 @@ Components:
 - [x] RBAC enforcement on backend (PermSecretWrite, PermTeamManage, etc.)
 - [x] Soft-delete for service accounts (`disabled_at`)
 - [x] Audit logging infrastructure (domain + repo + service stubs)
+- [x] **Tier system** (free/pro/enterprise) with limits enforcement:
+  - Workspace count per user
+  - Members per workspace
+  - Service accounts per workspace
+  - API keys per service account
+  - Environments per application
+  - Secrets per environment
+- [x] Tier upgrade endpoint (`UpdateWorkspaceTier`)
 
 ---
 
@@ -143,14 +152,14 @@ Components:
 | **Role assignment** | No UI to assign team roles to members |
 | **Remove members** | No delete member action |
 
-**Backend**: `MembershipRepository` + `OrganizationService` have `Create`, `FindByUserAndOrg`, `UpdateRole`, `Delete` but no invitation flow. `org_handler.go` has no `/members` routes.
+**Backend**: `MembershipRepository` + `WorkspaceService` have `Create`, `FindByUserAndWorkspace`, `UpdateRole`, `Delete` but no invitation flow. `workspace_handler.go` has no `/members` routes.
 
 ### 6.2 Service Accounts / Machine Access (High Priority)
 | Gap | Description |
 |-----|-------------|
-| **Create service account** | API exists (`POST /service-accounts`) but no UI |
+| **Create service account** | API exists (`POST /workspaces/:slug/service-accounts`) but no UI |
 | **List service accounts** | API exists, no UI |
-| **Mint API key** | API exists (`POST /service-accounts/:id/api-keys`), no UI |
+| **Mint API key** | API exists (`POST /workspaces/:slug/service-accounts/:id/api-keys`), no UI |
 | **List/revoke API keys** | API exists, no UI |
 | **Machine access component** | `MachineAccess.tsx` exists but is a stub — only shows info text |
 
@@ -213,7 +222,7 @@ Components:
 ## 8. Proposed Refactor Plan (Phased)
 
 ### Phase 1: Members & Invitations (2-3 days)
-- Backend: Add `/organizations/:orgSlug/members` routes (invite, list, remove, update role)
+- Backend: Add `/workspaces/:slug/members` routes (invite, list, remove, update role)
 - Backend: Implement invitation token flow (create token, email send stub, accept endpoint)
 - Frontend: Members tab in workspace detail with invite modal, role selector, remove action
 - Frontend: Email invitation acceptance page
@@ -264,9 +273,9 @@ Components:
 
 ---
 
-## 10. Paywall / Tiering Considerations (Future Branch)
+## 10. Paywall / Tiering (Implemented on `feature/workspaces-paywall`)
 
-When locking behind paywall, consider tiering:
+Tier limits enforced at service layer:
 
 | Feature | Free | Pro | Enterprise |
 |---------|------|-----|------------|
@@ -283,10 +292,44 @@ When locking behind paywall, consider tiering:
 
 ---
 
-## 11. Next Steps
+## 11. Refactor Summary: Organization → Workspace
 
-1. **Commit this documentation** to `refactor/workspaces-full-refactor`
-2. **Start Phase 1** (Members & Invitations) — highest impact for team collaboration
-3. **Track progress** in this doc with checkboxes
-4. **Open PRs** per phase for review
-5. **After refactor complete**, create `feature/workspaces-paywall` branch for tiering implementation
+### Files Renamed/Created (Backend)
+| Old Path | New Path |
+|----------|----------|
+| `internal/domain/organization.go` | `internal/domain/workspace.go` |
+| `internal/repositories/organization_repository.go` | `internal/repositories/workspace_repository.go` |
+| `internal/services/organization_service.go` | `internal/services/workspace_service.go` |
+| `internal/handlers/org_handler.go` | `internal/handlers/workspace_handler.go` |
+
+### Key Type Renames
+| Old | New |
+|-----|-----|
+| `Organization` | `Workspace` |
+| `OrgSettings` | `WorkspaceSettings` |
+| `OrgTier` | `WorkspaceTier` |
+| `organization_id` (DB field) | `workspace_id` |
+| `RoleOrgOwner` | `RoleWorkspaceOwner` |
+| `RoleOrgAdmin` | `RoleWorkspaceAdmin` |
+| `RoleOrgMember` | `RoleWorkspaceMember` |
+| `RoleScopeOrganization` | `RoleScopeWorkspace` |
+| `ResourceTypeOrganization` | `ResourceTypeWorkspace` |
+| `ErrOrganizationNotFound` | `ErrWorkspaceNotFound` |
+| `ErrOrgSlugTaken` | `ErrWorkspaceSlugTaken` |
+| `ErrNotOrgOwner` | `ErrNotWorkspaceOwner` |
+| `ErrInvalidOrganizationUpdate` | `ErrInvalidWorkspaceUpdate` |
+
+### Database Collections
+| Old | New |
+|-----|-----|
+| `organizations` | `workspaces` |
+| (other collections use `workspace_id` foreign key) |
+
+---
+
+## 12. Next Steps
+
+1. **Complete Phase 1** (Members & Invitations) — highest impact for team collaboration
+2. **Track progress** in this doc with checkboxes
+3. **Open PRs** per phase for review
+4. **Merge `feature/workspaces-paywall`** into main when billing integration is ready

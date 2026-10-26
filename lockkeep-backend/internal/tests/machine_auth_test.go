@@ -24,26 +24,27 @@ func mintMachineTestKey(t *testing.T) (*services.ServiceAccountService, string, 
 	apiKeyRepo := new(mocks.MockApiKeyRepository)
 	envRepo := new(mocks.MockEnvironmentRepository)
 	membershipRepo := new(mocks.MockMembershipRepository)
-	svc := services.NewServiceAccountService(saRepo, apiKeyRepo, envRepo, membershipRepo, "hash-secret")
+	workspaceRepo := new(mocks.MockWorkspaceRepository)
+	svc := services.NewServiceAccountService(saRepo, apiKeyRepo, envRepo, membershipRepo, workspaceRepo, "hash-secret")
 
-	userID, orgID := bson.NewObjectID(), bson.NewObjectID()
+	userID, workspaceID := bson.NewObjectID(), bson.NewObjectID()
 	accountID, envID := bson.NewObjectID(), bson.NewObjectID()
 
-	membershipRepo.On("FindByUserAndOrg", mock.Anything, userID, orgID).Return(ownerMembership(orgID, userID), nil)
-	saRepo.On("FindByID", mock.Anything, accountID).Return(&domain.ServiceAccount{ID: accountID, OrganizationID: orgID}, nil)
-	envRepo.On("FindByID", mock.Anything, envID).Return(&domain.Environment{ID: envID, OrganizationID: orgID}, nil)
+	membershipRepo.On("FindByUserAndOrg", mock.Anything, userID, workspaceID).Return(ownerMembership(workspaceID, userID), nil)
+	saRepo.On("FindByID", mock.Anything, accountID).Return(&domain.ServiceAccount{ID: accountID, WorkspaceID: workspaceID}, nil)
+	envRepo.On("FindByID", mock.Anything, envID).Return(&domain.Environment{ID: envID, WorkspaceID: workspaceID}, nil)
 
 	var stored *domain.ApiKey
 	apiKeyRepo.On("Create", mock.Anything, mock.AnythingOfType("*domain.ApiKey")).Return(nil).Run(func(args mock.Arguments) {
 		stored = args.Get(1).(*domain.ApiKey)
 	})
 
-	_, raw, err := svc.MintApiKey(context.Background(), userID, orgID, accountID, envID, []domain.ApiKeyScope{domain.ApiKeyScopeRead}, nil)
+	_, raw, err := svc.MintApiKey(context.Background(), userID, workspaceID, accountID, envID, []domain.ApiKeyScope{domain.ApiKeyScopeRead}, nil)
 	assert.NoError(t, err)
 
 	apiKeyRepo.On("FindByPrefix", mock.Anything, stored.KeyPrefix).Return(stored, nil)
 	apiKeyRepo.On("FindByPrefix", mock.Anything, mock.AnythingOfType("string")).Return(nil, nil).Maybe()
-	saRepo.On("FindByID", mock.Anything, accountID).Return(&domain.ServiceAccount{ID: accountID, OrganizationID: orgID}, nil).Maybe()
+	saRepo.On("FindByID", mock.Anything, accountID).Return(&domain.ServiceAccount{ID: accountID, WorkspaceID: workspaceID}, nil).Maybe()
 	apiKeyRepo.On("Update", mock.Anything, stored.ID, mock.AnythingOfType("domain.ApiKey")).Return(nil).Maybe()
 
 	return svc, raw, envID

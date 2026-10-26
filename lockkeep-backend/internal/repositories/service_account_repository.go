@@ -21,7 +21,7 @@ func NewServiceAccountRepository(db *driver.Database) *serviceAccountRepository 
 }
 
 func (r *serviceAccountRepository) EnsureIndexes(ctx context.Context) error {
-	return r.coll.EnsureIndex(ctx, []string{"organization_id"}, false)
+	return r.coll.EnsureIndex(ctx, []string{"workspace_id"}, false)
 }
 
 func (r *serviceAccountRepository) Create(ctx context.Context, account *domain.ServiceAccount) error {
@@ -39,9 +39,9 @@ func (r *serviceAccountRepository) FindByID(ctx context.Context, id bson.ObjectI
 	return &account, nil
 }
 
-func (r *serviceAccountRepository) FindByOrganization(ctx context.Context, orgID bson.ObjectID) ([]domain.ServiceAccount, error) {
+func (r *serviceAccountRepository) FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID) ([]domain.ServiceAccount, error) {
 	result, err := r.coll.FindMany(ctx,
-		mongo.Query{Filter: map[string]any{"organization_id": orgID}},
+		mongo.Query{Filter: map[string]any{"workspace_id": workspaceID}},
 		[]mongo.SortField{{Field: "name", Order: mongo.Ascending}},
 		mongo.Page{Limit: 100},
 	)

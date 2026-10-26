@@ -23,13 +23,13 @@ type AuditResourceType string
 
 const (
 	ResourceTypeSharedSecret AuditResourceType = "shared_secret"
-	ResourceTypeOrganization AuditResourceType = "organization"
+	ResourceTypeWorkspace    AuditResourceType = "workspace"
 	ResourceTypeTeam         AuditResourceType = "team"
 	ResourceTypeMembership   AuditResourceType = "membership"
-	ResourceTypeVaultItem    AuditResourceType = "vault_item" // For personal vault audit (client-reported)
+	ResourceTypeVaultItem    AuditResourceType = "vault_item"
 )
 
-// AuditEvent — immutable log of who accessed what, when, and how
+// AuditEvent â€” immutable log of who accessed what, when, and how
 type AuditEvent struct {
 	ID bson.ObjectID `bson:"_id,omitempty" json:"id"`
 
@@ -41,8 +41,8 @@ type AuditEvent struct {
 	ResourceID   bson.ObjectID     `bson:"resource_id" json:"resourceId"`
 
 	// Context
-	OrganizationID *bson.ObjectID `bson:"organization_id,omitempty" json:"organizationId,omitempty"`
-	TeamID         *bson.ObjectID `bson:"team_id,omitempty" json:"teamId,omitempty"`
+	WorkspaceID *bson.ObjectID `bson:"workspace_id,omitempty" json:"workspaceId,omitempty"`
+	TeamID      *bson.ObjectID `bson:"team_id,omitempty" json:"teamId,omitempty"`
 
 	// Action details
 	Action      AuditAction `bson:"action" json:"action"`

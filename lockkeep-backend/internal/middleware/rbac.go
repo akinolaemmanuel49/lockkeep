@@ -12,21 +12,21 @@ import (
 )
 
 const (
-	CtxKeyOrgID      = "orgID"
+	CtxKeyOrgID      = "workspaceID"
 	CtxKeyTeamID     = "teamID"
 	CtxKeyMembership = "membership"
 )
 
-// RequireOrgAccess verifies the user is a member of the requested organization
-func RequireOrgAccess(membershipRepo ports.MembershipRepository, orgRepo ports.OrganizationRepository) gin.HandlerFunc {
+// RequireOrgAccess verifies the user is a member of the requested workspace
+func RequireOrgAccess(membershipRepo ports.MembershipRepository, workspaceRepo ports.WorkspaceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetString(CtxKeyUserID)
-		orgSlug := c.Param("orgSlug")
+		workspaceSlug := c.Param("workspaceSlug")
 
-		// Resolve slug to org
-		org, err := orgRepo.FindBySlug(c.Request.Context(), orgSlug)
-		if err != nil || org == nil {
-			c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": "organization not found"})
+		// Resolve slug to workspace
+		workspace, err := workspaceRepo.FindBySlug(c.Request.Context(), workspaceSlug)
+		if err != nil || workspace == nil {
+			c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": "workspace not found"})
 			return
 		}
 
@@ -36,13 +36,13 @@ func RequireOrgAccess(membershipRepo ports.MembershipRepository, orgRepo ports.O
 			return
 		}
 
-		membership, err := membershipRepo.FindByUserAndOrg(c.Request.Context(), objUserID, org.ID)
+		membership, err := membershipRepo.FindByUserAndWorkspace(c.Request.Context(), objUserID, workspace.ID)
 		if err != nil || membership == nil {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "not a member of this organization"})
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "not a member of this workspace"})
 			return
 		}
 
-		c.Set(CtxKeyOrgID, org.ID.Hex())
+		c.Set(CtxKeyOrgID, workspace.ID.Hex())
 		c.Set(CtxKeyMembership, membership)
 		c.Next()
 	}
@@ -51,10 +51,10 @@ func RequireOrgAccess(membershipRepo ports.MembershipRepository, orgRepo ports.O
 // RequirePermission checks if the user has a specific permission.
 //
 // It prefers the authoritative DB membership loaded by RequireOrgAccess (see
-// CtxKeyMembership) so permissions reflect the current organization state
+// CtxKeyMembership) so permissions reflect the current workspace state
 // rather than the JWT snapshot taken at login — a freshly created workspace is
 // usable immediately without re-issuing the access token. It falls back to the
-// org claims embedded in the token only when no membership is in context.
+// workspace claims embedded in the token only when no membership is in context.
 func RequirePermission(perm domain.Permission) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		claims := c.MustGet(CtxKeyClaims).(*jwt.Claims)
@@ -88,22 +88,22 @@ func RequirePermission(perm domain.Permission) gin.HandlerFunc {
 			}
 		}
 
-		orgID := c.GetString(CtxKeyOrgID)
-		if orgID == "" {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "organization context required"})
+		workspaceID := c.GetString(CtxKeyOrgID)
+		if workspaceID == "" {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "workspace context required"})
 			return
 		}
 
-		for _, org := range claims.Orgs {
-			if org.OrgID == orgID {
-				if utils.HasPermission(domain.RoleID(org.Role), perm) {
+		for _, workspace := range claims.Workspaces {
+			if workspace.WorkspaceID == workspaceID {
+				if utils.HasPermission(domain.RoleID(workspace.Role), perm) {
 					c.Next()
 					return
 				}
 
 				teamID := c.GetString(CtxKeyTeamID)
 				if teamID != "" {
-					if teamRole, ok := org.TeamRoles[teamID]; ok {
+					if teamRole, ok := workspace.TeamRoles[teamID]; ok {
 						if utils.HasPermission(domain.RoleID(teamRole), perm) {
 							c.Next()
 							return

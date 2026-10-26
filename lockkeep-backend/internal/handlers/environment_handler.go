@@ -22,7 +22,7 @@ func NewEnvironmentHandler(applicationService ports.EnvironmentService) *Environ
 
 func (h *EnvironmentHandler) Create(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 	appSlug := c.Param("appSlug")
 
 	objUserID, err := bson.ObjectIDFromHex(userID)
@@ -30,9 +30,9 @@ func (h *EnvironmentHandler) Create(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid user"})
 		return
 	}
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 
@@ -70,12 +70,12 @@ func (h *EnvironmentHandler) Create(c *gin.Context) {
 }
 
 func (h *EnvironmentHandler) List(c *gin.Context) {
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 	appSlug := c.Param("appSlug")
 
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 
@@ -95,13 +95,13 @@ func (h *EnvironmentHandler) List(c *gin.Context) {
 }
 
 func (h *EnvironmentHandler) Get(c *gin.Context) {
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 	appSlug := c.Param("appSlug")
 	envSlug := c.Param("envSlug")
 
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 
@@ -126,7 +126,7 @@ func (h *EnvironmentHandler) Get(c *gin.Context) {
 
 func (h *EnvironmentHandler) Update(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 	appSlug := c.Param("appSlug")
 	envSlug := c.Param("envSlug")
 
@@ -135,9 +135,9 @@ func (h *EnvironmentHandler) Update(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid user"})
 		return
 	}
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 
@@ -182,7 +182,7 @@ func (h *EnvironmentHandler) Update(c *gin.Context) {
 
 func (h *EnvironmentHandler) Delete(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	orgID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyOrgID)
 	appSlug := c.Param("appSlug")
 	envSlug := c.Param("envSlug")
 
@@ -191,9 +191,9 @@ func (h *EnvironmentHandler) Delete(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid user"})
 		return
 	}
-	objOrgID, err := bson.ObjectIDFromHex(orgID)
+	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid organization"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace"})
 		return
 	}
 

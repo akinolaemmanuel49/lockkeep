@@ -18,7 +18,7 @@ type EnvironmentService struct {
 	secretRepo     ports.EnvSecretRepository
 	keyRepo        ports.KeyManagementRepository
 	membershipRepo ports.MembershipRepository
-	orgRepo        ports.OrganizationRepository
+	workspaceRepo  ports.WorkspaceRepository
 	keyProvider    crypto.KeyProvider
 }
 
@@ -28,7 +28,7 @@ func NewEnvironmentService(
 	secretRepo ports.EnvSecretRepository,
 	keyRepo ports.KeyManagementRepository,
 	membershipRepo ports.MembershipRepository,
-	orgRepo ports.OrganizationRepository,
+	workspaceRepo ports.WorkspaceRepository,
 	keyProvider crypto.KeyProvider,
 ) *EnvironmentService {
 	return &EnvironmentService{
@@ -37,13 +37,13 @@ func NewEnvironmentService(
 		secretRepo:     secretRepo,
 		keyRepo:        keyRepo,
 		membershipRepo: membershipRepo,
-		orgRepo:        orgRepo,
+		workspaceRepo:  workspaceRepo,
 		keyProvider:    keyProvider,
 	}
 }
 
-func (s *EnvironmentService) requireMember(ctx context.Context, userID, orgID bson.ObjectID, perm domain.Permission) error {
-	membership, err := s.membershipRepo.FindByUserAndOrg(ctx, userID, orgID)
+func (s *EnvironmentService) requireMember(ctx context.Context, userID, workspaceID bson.ObjectID, perm domain.Permission) error {
+	membership, err := s.membershipRepo.FindByUserAndWorkspace(ctx, userID, workspaceID)
 	if err != nil {
 		return err
 	}
@@ -56,12 +56,12 @@ func (s *EnvironmentService) requireMember(ctx context.Context, userID, orgID bs
 	return nil
 }
 
-func (s *EnvironmentService) CreateApplication(ctx context.Context, userID, orgID bson.ObjectID, name, slug string, description *string) (*domain.Application, error) {
-	if err := s.requireMember(ctx, userID, orgID, domain.PermSecretWrite); err != nil {
+func (s *EnvironmentService) CreateApplication(ctx context.Context, userID, workspaceID bson.ObjectID, name, slug string, description *string) (*domain.Application, error) {
+	if err := s.requireMember(ctx, userID, workspaceID, domain.PermSecretWrite); err != nil {
 		return nil, err
 	}
 
-	existing, err := s.appRepo.FindBySlug(ctx, orgID, slug)
+	existing, err := s.appRepo.FindBySlug(ctx, workspaceID, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -70,14 +70,14 @@ func (s *EnvironmentService) CreateApplication(ctx context.Context, userID, orgI
 	}
 
 	app := &domain.Application{
-		ID:             bson.NewObjectID(),
-		OrganizationID: orgID,
-		Name:           name,
-		Slug:           slug,
-		Description:    description,
-		CreatedBy:      userID,
-		CreatedAt:      time.Now(),
-		UpdatedAt:      time.Now(),
+		ID:          bson.NewObjectID(),
+		WorkspaceID: workspaceID,
+		Name:        name,
+		Slug:        slug,
+		Description: description,
+		CreatedBy:   userID,
+		CreatedAt:   time.Now(),
+		UpdatedAt:   time.Now(),
 	}
 	if err := s.appRepo.Create(ctx, app); err != nil {
 		return nil, err
@@ -85,8 +85,8 @@ func (s *EnvironmentService) CreateApplication(ctx context.Context, userID, orgI
 	return app, nil
 }
 
-func (s *EnvironmentService) GetApplicationBySlug(ctx context.Context, orgID bson.ObjectID, slug string) (*domain.Application, error) {
-	app, err := s.appRepo.FindBySlug(ctx, orgID, slug)
+func (s *EnvironmentService) GetApplicationBySlug(ctx context.Context, workspaceID bson.ObjectID, slug string) (*domain.Application, error) {
+	app, err := s.appRepo.FindBySlug(ctx, workspaceID, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -96,12 +96,12 @@ func (s *EnvironmentService) GetApplicationBySlug(ctx context.Context, orgID bso
 	return app, nil
 }
 
-func (s *EnvironmentService) ListApplications(ctx context.Context, orgID bson.ObjectID) ([]domain.Application, error) {
-	return s.appRepo.FindByOrganization(ctx, orgID)
+func (s *EnvironmentService) ListApplications(ctx context.Context, workspaceID bson.ObjectID) ([]domain.Application, error) {
+	return s.appRepo.FindByWorkspace(ctx, workspaceID)
 }
 
-func (s *EnvironmentService) UpdateApplication(ctx context.Context, userID, orgID, appID bson.ObjectID, update dto.UpdateApplicationDTO) (*domain.Application, error) {
-	if err := s.requireMember(ctx, userID, orgID, domain.PermSecretWrite); err != nil {
+func (s *EnvironmentService) UpdateApplication(ctx context.Context, userID, workspaceID, appID bson.ObjectID, update dto.UpdateApplicationDTO) (*domain.Application, error) {
+	if err := s.requireMember(ctx, userID, workspaceID, domain.PermSecretWrite); err != nil {
 		return nil, err
 	}
 
@@ -109,11 +109,11 @@ func (s *EnvironmentService) UpdateApplication(ctx context.Context, userID, orgI
 	if err != nil {
 		return nil, err
 	}
-	if app == nil || app.OrganizationID != orgID {
+	if app == nil || app.WorkspaceID != workspaceID {
 		return nil, ErrApplicationNotFound
 	}
 	if update.Name == nil && update.Slug == nil && update.Description == nil {
-		return nil, ErrInvalidOrganizationUpdate
+		return nil, ErrInvalidWorkspaceUpdate
 	}
 
 	next := *app
@@ -121,7 +121,7 @@ func (s *EnvironmentService) UpdateApplication(ctx context.Context, userID, orgI
 		next.Name = *update.Name
 	}
 	if update.Slug != nil && *update.Slug != app.Slug {
-		existing, err := s.appRepo.FindBySlug(ctx, orgID, *update.Slug)
+		existing, err := s.appRepo.FindBySlug(ctx, workspaceID, *update.Slug)
 		if err != nil {
 			return nil, err
 		}
@@ -141,8 +141,8 @@ func (s *EnvironmentService) UpdateApplication(ctx context.Context, userID, orgI
 	return &next, nil
 }
 
-func (s *EnvironmentService) DeleteApplication(ctx context.Context, userID, orgID, appID bson.ObjectID) error {
-	if err := s.requireMember(ctx, userID, orgID, domain.PermSecretWrite); err != nil {
+func (s *EnvironmentService) DeleteApplication(ctx context.Context, userID, workspaceID, appID bson.ObjectID) error {
+	if err := s.requireMember(ctx, userID, workspaceID, domain.PermSecretWrite); err != nil {
 		return err
 	}
 
@@ -150,7 +150,7 @@ func (s *EnvironmentService) DeleteApplication(ctx context.Context, userID, orgI
 	if err != nil {
 		return err
 	}
-	if app == nil || app.OrganizationID != orgID {
+	if app == nil || app.WorkspaceID != workspaceID {
 		return ErrApplicationNotFound
 	}
 
@@ -167,8 +167,8 @@ func (s *EnvironmentService) DeleteApplication(ctx context.Context, userID, orgI
 	return s.appRepo.Delete(ctx, appID)
 }
 
-func (s *EnvironmentService) CreateEnvironment(ctx context.Context, userID, orgID, appID bson.ObjectID, name, slug string, isProtected bool) (*domain.Environment, error) {
-	if err := s.requireMember(ctx, userID, orgID, domain.PermSecretWrite); err != nil {
+func (s *EnvironmentService) CreateEnvironment(ctx context.Context, userID, workspaceID, appID bson.ObjectID, name, slug string, isProtected bool) (*domain.Environment, error) {
+	if err := s.requireMember(ctx, userID, workspaceID, domain.PermSecretWrite); err != nil {
 		return nil, err
 	}
 
@@ -176,7 +176,7 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, userID, orgI
 	if err != nil {
 		return nil, err
 	}
-	if app == nil || app.OrganizationID != orgID {
+	if app == nil || app.WorkspaceID != workspaceID {
 		return nil, ErrApplicationNotFound
 	}
 
@@ -185,19 +185,19 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, userID, orgI
 	if err != nil {
 		return nil, err
 	}
-	org, err := s.orgRepo.FindByID(ctx, orgID)
+	workspace, err := s.workspaceRepo.FindByID(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	if org == nil {
-		return nil, ErrOrganizationNotFound
+	if workspace == nil {
+		return nil, ErrWorkspaceNotFound
 	}
-	limits := GetTierLimits(org.Tier)
+	limits := GetTierLimits(workspace.Tier)
 	if err := limits.CheckEnvironmentLimit(len(envs)); err != nil {
 		return nil, err
 	}
 
-	existing, err := s.envRepo.FindBySlug(ctx, orgID, appID, slug)
+	existing, err := s.envRepo.FindBySlug(ctx, workspaceID, appID, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -206,15 +206,15 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, userID, orgI
 	}
 
 	env := &domain.Environment{
-		ID:             bson.NewObjectID(),
-		OrganizationID: orgID,
-		ApplicationID:  appID,
-		Name:           name,
-		Slug:           slug,
-		IsProtected:    isProtected,
-		CreatedBy:      userID,
-		CreatedAt:      time.Now(),
-		UpdatedAt:      time.Now(),
+		ID:            bson.NewObjectID(),
+		WorkspaceID:   workspaceID,
+		ApplicationID: appID,
+		Name:          name,
+		Slug:          slug,
+		IsProtected:   isProtected,
+		CreatedBy:     userID,
+		CreatedAt:     time.Now(),
+		UpdatedAt:     time.Now(),
 	}
 	if err := s.envRepo.Create(ctx, env); err != nil {
 		return nil, err
@@ -235,8 +235,8 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, userID, orgI
 	return env, nil
 }
 
-func (s *EnvironmentService) GetEnvironmentBySlug(ctx context.Context, orgID, appID bson.ObjectID, slug string) (*domain.Environment, error) {
-	env, err := s.envRepo.FindBySlug(ctx, orgID, appID, slug)
+func (s *EnvironmentService) GetEnvironmentBySlug(ctx context.Context, workspaceID, appID bson.ObjectID, slug string) (*domain.Environment, error) {
+	env, err := s.envRepo.FindBySlug(ctx, workspaceID, appID, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -257,8 +257,8 @@ func (s *EnvironmentService) ListEnvironments(ctx context.Context, appID bson.Ob
 	return s.envRepo.FindByApplication(ctx, appID)
 }
 
-func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, userID, orgID, envID bson.ObjectID, update dto.UpdateEnvironmentDTO) (*domain.Environment, error) {
-	if err := s.requireMember(ctx, userID, orgID, domain.PermSecretWrite); err != nil {
+func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, userID, workspaceID, envID bson.ObjectID, update dto.UpdateEnvironmentDTO) (*domain.Environment, error) {
+	if err := s.requireMember(ctx, userID, workspaceID, domain.PermSecretWrite); err != nil {
 		return nil, err
 	}
 
@@ -266,11 +266,11 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, userID, orgI
 	if err != nil {
 		return nil, err
 	}
-	if env == nil || env.OrganizationID != orgID {
+	if env == nil || env.WorkspaceID != workspaceID {
 		return nil, ErrEnvironmentNotFound
 	}
 	if update.Name == nil && update.Slug == nil && update.IsProtected == nil {
-		return nil, ErrInvalidOrganizationUpdate
+		return nil, ErrInvalidWorkspaceUpdate
 	}
 
 	next := *env
@@ -278,7 +278,7 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, userID, orgI
 		next.Name = *update.Name
 	}
 	if update.Slug != nil && *update.Slug != env.Slug {
-		existing, err := s.envRepo.FindBySlug(ctx, orgID, env.ApplicationID, *update.Slug)
+		existing, err := s.envRepo.FindBySlug(ctx, workspaceID, env.ApplicationID, *update.Slug)
 		if err != nil {
 			return nil, err
 		}
@@ -298,8 +298,8 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, userID, orgI
 	return &next, nil
 }
 
-func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, userID, orgID, envID bson.ObjectID) error {
-	if err := s.requireMember(ctx, userID, orgID, domain.PermSecretWrite); err != nil {
+func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, userID, workspaceID, envID bson.ObjectID) error {
+	if err := s.requireMember(ctx, userID, workspaceID, domain.PermSecretWrite); err != nil {
 		return err
 	}
 
@@ -307,7 +307,7 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, userID, orgI
 	if err != nil {
 		return err
 	}
-	if env == nil || env.OrganizationID != orgID {
+	if env == nil || env.WorkspaceID != workspaceID {
 		return ErrEnvironmentNotFound
 	}
 

@@ -22,28 +22,28 @@ func (m *MockMembershipRepository) Create(ctx context.Context, membership *domai
 	return args.Error(0)
 }
 
-func (m *MockMembershipRepository) FindByUserAndOrg(ctx context.Context, userID, orgID bson.ObjectID) (*domain.Membership, error) {
-	args := m.Called(ctx, userID, orgID)
+func (m *MockMembershipRepository) FindByUserAndWorkspace(ctx context.Context, userID, workspaceID bson.ObjectID) (*domain.Membership, error) {
+	args := m.Called(ctx, userID, workspaceID)
 	return args.Get(0).(*domain.Membership), args.Error(1)
 }
 
-func (m *MockMembershipRepository) FindByOrganization(ctx context.Context, orgID bson.ObjectID) ([]domain.Membership, error) {
-	args := m.Called(ctx, orgID)
+func (m *MockMembershipRepository) FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID) ([]domain.Membership, error) {
+	args := m.Called(ctx, workspaceID)
 	return args.Get(0).([]domain.Membership), args.Error(1)
 }
 
-func (m *MockMembershipRepository) UpdateRole(ctx context.Context, userID, orgID bson.ObjectID, roleID domain.RoleID) error {
-	args := m.Called(ctx, userID, orgID, roleID)
+func (m *MockMembershipRepository) UpdateRole(ctx context.Context, userID, workspaceID bson.ObjectID, roleID domain.RoleID) error {
+	args := m.Called(ctx, userID, workspaceID, roleID)
 	return args.Error(0)
 }
 
-func (m *MockMembershipRepository) UpdateTeamRoles(ctx context.Context, userID, orgID bson.ObjectID, teamRoles []domain.TeamRole) error {
-	args := m.Called(ctx, userID, orgID, teamRoles)
+func (m *MockMembershipRepository) UpdateTeamRoles(ctx context.Context, userID, workspaceID bson.ObjectID, teamRoles []domain.TeamRole) error {
+	args := m.Called(ctx, userID, workspaceID, teamRoles)
 	return args.Error(0)
 }
 
-func (m *MockMembershipRepository) Delete(ctx context.Context, userID, orgID bson.ObjectID) error {
-	args := m.Called(ctx, userID, orgID)
+func (m *MockMembershipRepository) Delete(ctx context.Context, userID, workspaceID bson.ObjectID) error {
+	args := m.Called(ctx, userID, workspaceID)
 	return args.Error(0)
 }
 

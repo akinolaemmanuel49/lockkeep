@@ -30,8 +30,8 @@ func (m *MockEnvironmentRepository) FindByID(ctx context.Context, id bson.Object
 	return nil, args.Error(1)
 }
 
-func (m *MockEnvironmentRepository) FindBySlug(ctx context.Context, orgID, appID bson.ObjectID, slug string) (*domain.Environment, error) {
-	args := m.Called(ctx, orgID, appID, slug)
+func (m *MockEnvironmentRepository) FindBySlug(ctx context.Context, workspaceID, appID bson.ObjectID, slug string) (*domain.Environment, error) {
+	args := m.Called(ctx, workspaceID, appID, slug)
 	if env := args.Get(0); env != nil {
 		return env.(*domain.Environment), args.Error(1)
 	}

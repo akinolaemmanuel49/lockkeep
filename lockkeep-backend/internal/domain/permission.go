@@ -8,9 +8,12 @@ const (
 	PermSecretDelete Permission = "secret:delete"
 	PermSecretShare  Permission = "secret:share"
 
-	PermOrgRead   Permission = "org:read"
-	PermOrgManage Permission = "org:manage"
-	PermOrgDelete Permission = "org:delete"
+	// PermOrgRead   Permission = "org:read"
+	// PermOrgManage Permission = "org:manage"
+	// PermOrgDelete Permission = "org:delete"
+	PermWorkspaceRead   Permission = "workspace:read"
+	PermWorkspaceManage Permission = "workspace:manage"
+	PermWorkspaceDelete Permission = "workspace:delete"
 
 	PermTeamRead   Permission = "team:read"
 	PermTeamManage Permission = "team:manage"

@@ -7,10 +7,10 @@ import (
 )
 
 type Team struct {
-	ID             bson.ObjectID `bson:"_id,omitempty" json:"id"`
-	OrganizationID bson.ObjectID `bson:"organization_id" json:"organizationId"`
-	Name           string        `bson:"name" json:"name"`
-	Slug           string        `bson:"slug" json:"slug"`
-	CreatedAt      time.Time     `bson:"created_at" json:"createdAt"`
-	UpdatedAt      time.Time     `bson:"updated_at" json:"updatedAt"`
+	ID          bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	WorkspaceID bson.ObjectID `bson:"workspace_id" json:"workspaceId"`
+	Name        string        `bson:"name" json:"name"`
+	Slug        string        `bson:"slug" json:"slug"`
+	CreatedAt   time.Time     `bson:"created_at" json:"createdAt"`
+	UpdatedAt   time.Time     `bson:"updated_at" json:"updatedAt"`
 }

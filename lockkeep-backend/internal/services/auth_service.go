@@ -321,12 +321,12 @@ func (s *AuthService) buildClaims(ctx context.Context, user *domain.User) jwt.Cl
 
 	memberships, _ := s.membershipRepo.FindByUser(ctx, user.ID)
 
-	orgClaims := make([]jwt.OrgClaim, len(memberships))
+	workspaceClaims := make([]jwt.WorkspaceClaim, len(memberships))
 	for i, m := range memberships {
-		orgClaims[i] = jwt.OrgClaim{
-			OrgID:     m.OrganizationID.Hex(),
-			Role:      string(m.RoleID),
-			TeamRoles: extractTeamRoles(m.TeamRoles),
+		workspaceClaims[i] = jwt.WorkspaceClaim{
+			WorkspaceID: m.WorkspaceID.Hex(),
+			Role:        string(m.RoleID),
+			TeamRoles:   extractTeamRoles(m.TeamRoles),
 		}
 	}
 
@@ -334,7 +334,7 @@ func (s *AuthService) buildClaims(ctx context.Context, user *domain.User) jwt.Cl
 		UserID:     user.ID.Hex(),
 		Email:      user.Email,
 		SystemRole: string(role),
-		Orgs:       orgClaims,
+		Workspaces: workspaceClaims,
 	}
 }
 

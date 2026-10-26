@@ -33,7 +33,7 @@ type UpdateVaultItemRequest struct {
 	Secret   SecretDTO      `json:"secret" binding:"required"`
 }
 
-type UpdateOrganizationDTO struct {
+type UpdateWorkspaceDTO struct {
 	Name string `json:"name,omitempty"`
 	Slug string `json:"slug,omitempty"`
 }

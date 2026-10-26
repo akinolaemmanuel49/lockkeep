@@ -30,16 +30,16 @@ func (m *MockApplicationRepository) FindByID(ctx context.Context, id bson.Object
 	return nil, args.Error(1)
 }
 
-func (m *MockApplicationRepository) FindBySlug(ctx context.Context, orgID bson.ObjectID, slug string) (*domain.Application, error) {
-	args := m.Called(ctx, orgID, slug)
+func (m *MockApplicationRepository) FindBySlug(ctx context.Context, workspaceID bson.ObjectID, slug string) (*domain.Application, error) {
+	args := m.Called(ctx, workspaceID, slug)
 	if app := args.Get(0); app != nil {
 		return app.(*domain.Application), args.Error(1)
 	}
 	return nil, args.Error(1)
 }
 
-func (m *MockApplicationRepository) FindByOrganization(ctx context.Context, orgID bson.ObjectID) ([]domain.Application, error) {
-	args := m.Called(ctx, orgID)
+func (m *MockApplicationRepository) FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID) ([]domain.Application, error) {
+	args := m.Called(ctx, workspaceID)
 	return args.Get(0).([]domain.Application), args.Error(1)
 }
 

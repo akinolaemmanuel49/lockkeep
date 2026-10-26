@@ -1,4 +1,4 @@
-// ─── Domain Types ─────────────────────────────────────────────
+// ─── Domain Types ───────────────────────────────────────────────────────
 
 import { setCurrentPolicy } from "~/lib/api/crypto.policy";
 import type { KDFAlgorithm } from "~/lib/crypto";
@@ -54,11 +54,11 @@ export interface VaultItem {
   updatedAt: string;
 }
 
-// ─── Legacy Credential (kept for gradual migration if needed) ───
+// ─── Legacy Credential (kept for gradual migration if needed) ──────────
 // Re-export VaultItem as Credential for components not yet migrated
 export type Credential = VaultItem;
 
-// ─── Auth DTOs ──────────────────────────────────────────────────
+// ─── Auth DTOs ──────────────────────────────────────────────────────────
 
 export interface LocalRegisterRequest {
   username: string;
@@ -76,7 +76,7 @@ export interface SetVerificationHashRequest {
   kdf_params: KDFParams;
 }
 
-// ─── Vault DTOs ─────────────────────────────────────────────────
+// ─── Vault DTOs ─────────────────────────────────────────────────────────
 
 export interface CreateVaultItemRequest {
   type: VaultItemType;
@@ -133,9 +133,9 @@ export interface SetCurrentPolicyRequest {
   };
 }
 
-// ─── Workspace (organization) DTOs ───────────────────────────────
+// ─── Workspace (workspace) DTOs ─────────────────────────────────────────
 
-export type OrgTier = "free" | "pro" | "enterprise";
+export type WorkspaceTier = "free" | "pro" | "enterprise";
 
 export interface WorkspaceSettings {
   require2FA: boolean;
@@ -148,27 +148,27 @@ export interface Workspace {
   slug: string;
   ownerId: string;
   settings: WorkspaceSettings;
-  tier: OrgTier;
+  tier: WorkspaceTier;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface WorkspaceTeam {
   id: string;
-  organizationId: string;
+  workspaceId: string;
   name: string;
   slug: string;
   createdAt: string;
   updatedAt: string;
 }
 
-// ─── Workspace shared secrets DTOs ──────────────────────────────
+// ─── Workspace shared secrets DTOs ──────────────────────────────────────
 
 export type SharedSecretKind = "env" | "note" | "file" | "json";
 
 export interface WorkspaceApplication {
   id: string;
-  organizationId: string;
+  workspaceId: string;
   name: string;
   slug: string;
   description?: string;
@@ -179,7 +179,7 @@ export interface WorkspaceApplication {
 
 export interface WorkspaceEnvironment {
   id: string;
-  organizationId: string;
+  workspaceId: string;
   applicationId: string;
   name: string;
   slug: string;
@@ -226,13 +226,13 @@ export interface UpdateSecretInput {
   value: string;
 }
 
-// ─── Machine access (service accounts + API keys) DTOs ──────────
+// ─── Machine access (service accounts + API keys) DTOs ──────────────────
 
 export type ApiKeyScope = "secrets:read" | "secrets:write";
 
 export interface ServiceAccount {
   id: string;
-  organizationId: string;
+  workspaceId: string;
   name: string;
   description?: string;
   createdBy: string;

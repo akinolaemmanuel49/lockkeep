@@ -33,13 +33,13 @@ type IdentityRepository interface {
 	RecordLogin(ctx context.Context, identityID bson.ObjectID) error
 }
 
-type OrganizationRepository interface {
+type WorkspaceRepository interface {
 	IndexManager
-	Create(ctx context.Context, org *domain.Organization) error
-	FindByID(ctx context.Context, id bson.ObjectID) (*domain.Organization, error)
-	FindBySlug(ctx context.Context, slug string) (*domain.Organization, error)
-	FindByMember(ctx context.Context, userID bson.ObjectID) ([]domain.Organization, error)
-	Update(ctx context.Context, id bson.ObjectID, update domain.Organization) error
+	Create(ctx context.Context, ws *domain.Workspace) error
+	FindByID(ctx context.Context, id bson.ObjectID) (*domain.Workspace, error)
+	FindBySlug(ctx context.Context, slug string) (*domain.Workspace, error)
+	FindByMember(ctx context.Context, userID bson.ObjectID) ([]domain.Workspace, error)
+	Update(ctx context.Context, id bson.ObjectID, update domain.Workspace) error
 	Delete(ctx context.Context, id bson.ObjectID) error
 }
 
@@ -47,8 +47,8 @@ type TeamRepository interface {
 	IndexManager
 	Create(ctx context.Context, team *domain.Team) error
 	FindByID(ctx context.Context, id bson.ObjectID) (*domain.Team, error)
-	FindBySlug(ctx context.Context, orgID bson.ObjectID, slug string) (*domain.Team, error)
-	FindByOrganization(ctx context.Context, orgID bson.ObjectID) ([]domain.Team, error)
+	FindBySlug(ctx context.Context, workspaceID bson.ObjectID, slug string) (*domain.Team, error)
+	FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID) ([]domain.Team, error)
 	Update(ctx context.Context, id bson.ObjectID, update domain.Team) error
 	Delete(ctx context.Context, id bson.ObjectID) error
 }
@@ -56,19 +56,19 @@ type TeamRepository interface {
 type MembershipRepository interface {
 	IndexManager
 	Create(ctx context.Context, membership *domain.Membership) error
-	FindByUserAndOrg(ctx context.Context, userID, orgID bson.ObjectID) (*domain.Membership, error)
+	FindByUserAndWorkspace(ctx context.Context, userID, workspaceID bson.ObjectID) (*domain.Membership, error)
 	FindByUser(ctx context.Context, userID bson.ObjectID) ([]domain.Membership, error)
-	FindByOrganization(ctx context.Context, orgID bson.ObjectID) ([]domain.Membership, error)
-	UpdateRole(ctx context.Context, userID, orgID bson.ObjectID, roleID domain.RoleID) error
-	UpdateTeamRoles(ctx context.Context, userID, orgID bson.ObjectID, teamRoles []domain.TeamRole) error
-	Delete(ctx context.Context, userID, orgID bson.ObjectID) error
+	FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID) ([]domain.Membership, error)
+	UpdateRole(ctx context.Context, userID, workspaceID bson.ObjectID, roleID domain.RoleID) error
+	UpdateTeamRoles(ctx context.Context, userID, workspaceID bson.ObjectID, teamRoles []domain.TeamRole) error
+	Delete(ctx context.Context, userID, workspaceID bson.ObjectID) error
 }
 
 type SharedSecretRepository interface {
 	IndexManager
 	Create(ctx context.Context, secret *domain.SharedSecret) error
 	FindByID(ctx context.Context, id bson.ObjectID) (*domain.SharedSecret, error)
-	FindByOrganization(ctx context.Context, orgID bson.ObjectID, teamID *bson.ObjectID) ([]domain.SharedSecret, error)
+	FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID, teamID *bson.ObjectID) ([]domain.SharedSecret, error)
 	Update(ctx context.Context, id bson.ObjectID, update domain.SharedSecret) error
 	Delete(ctx context.Context, id bson.ObjectID) error
 }
@@ -78,7 +78,7 @@ type AuditRepository interface {
 	Log(ctx context.Context, event *domain.AuditEvent) error
 	FindByResource(ctx context.Context, resourceType domain.AuditResourceType, resourceID bson.ObjectID, limit int) ([]domain.AuditEvent, error)
 	FindByUser(ctx context.Context, userID bson.ObjectID, limit int) ([]domain.AuditEvent, error)
-	FindByOrganization(ctx context.Context, orgID bson.ObjectID, limit int) ([]domain.AuditEvent, error)
+	FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID, limit int) ([]domain.AuditEvent, error)
 }
 
 type VaultItemRepository interface {
@@ -109,8 +109,8 @@ type ApplicationRepository interface {
 	IndexManager
 	Create(ctx context.Context, app *domain.Application) error
 	FindByID(ctx context.Context, id bson.ObjectID) (*domain.Application, error)
-	FindBySlug(ctx context.Context, orgID bson.ObjectID, slug string) (*domain.Application, error)
-	FindByOrganization(ctx context.Context, orgID bson.ObjectID) ([]domain.Application, error)
+	FindBySlug(ctx context.Context, workspaceID bson.ObjectID, slug string) (*domain.Application, error)
+	FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID) ([]domain.Application, error)
 	Update(ctx context.Context, id bson.ObjectID, update domain.Application) error
 	Delete(ctx context.Context, id bson.ObjectID) error
 }
@@ -119,7 +119,7 @@ type EnvironmentRepository interface {
 	IndexManager
 	Create(ctx context.Context, env *domain.Environment) error
 	FindByID(ctx context.Context, id bson.ObjectID) (*domain.Environment, error)
-	FindBySlug(ctx context.Context, orgID, appID bson.ObjectID, slug string) (*domain.Environment, error)
+	FindBySlug(ctx context.Context, workspaceID, appID bson.ObjectID, slug string) (*domain.Environment, error)
 	FindByApplication(ctx context.Context, appID bson.ObjectID) ([]domain.Environment, error)
 	Update(ctx context.Context, id bson.ObjectID, update domain.Environment) error
 	Delete(ctx context.Context, id bson.ObjectID) error
@@ -140,7 +140,7 @@ type ServiceAccountRepository interface {
 	IndexManager
 	Create(ctx context.Context, account *domain.ServiceAccount) error
 	FindByID(ctx context.Context, id bson.ObjectID) (*domain.ServiceAccount, error)
-	FindByOrganization(ctx context.Context, orgID bson.ObjectID) ([]domain.ServiceAccount, error)
+	FindByWorkspace(ctx context.Context, workspaceID bson.ObjectID) ([]domain.ServiceAccount, error)
 	Update(ctx context.Context, id bson.ObjectID, update domain.ServiceAccount) error
 	Delete(ctx context.Context, id bson.ObjectID) error
 }

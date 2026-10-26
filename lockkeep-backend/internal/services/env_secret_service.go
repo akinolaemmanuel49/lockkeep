@@ -19,7 +19,7 @@ type EnvSecretService struct {
 	keyRepo        ports.KeyManagementRepository
 	auditRepo      ports.AuditRepository
 	membershipRepo ports.MembershipRepository
-	orgRepo        ports.OrganizationRepository
+	workspaceRepo  ports.WorkspaceRepository
 	keyProvider    crypto.KeyProvider
 }
 
@@ -29,7 +29,7 @@ func NewEnvSecretService(
 	keyRepo ports.KeyManagementRepository,
 	auditRepo ports.AuditRepository,
 	membershipRepo ports.MembershipRepository,
-	orgRepo ports.OrganizationRepository,
+	workspaceRepo ports.WorkspaceRepository,
 	keyProvider crypto.KeyProvider,
 ) *EnvSecretService {
 	return &EnvSecretService{
@@ -38,13 +38,13 @@ func NewEnvSecretService(
 		keyRepo:        keyRepo,
 		auditRepo:      auditRepo,
 		membershipRepo: membershipRepo,
-		orgRepo:        orgRepo,
+		workspaceRepo:  workspaceRepo,
 		keyProvider:    keyProvider,
 	}
 }
 
-func (s *EnvSecretService) requireMember(ctx context.Context, userID, orgID bson.ObjectID, perm domain.Permission) error {
-	membership, err := s.membershipRepo.FindByUserAndOrg(ctx, userID, orgID)
+func (s *EnvSecretService) requireMember(ctx context.Context, userID, workspaceID bson.ObjectID, perm domain.Permission) error {
+	membership, err := s.membershipRepo.FindByUserAndWorkspace(ctx, userID, workspaceID)
 	if err != nil {
 		return err
 	}
@@ -57,12 +57,12 @@ func (s *EnvSecretService) requireMember(ctx context.Context, userID, orgID bson
 	return nil
 }
 
-func (s *EnvSecretService) loadEnvDEK(ctx context.Context, orgID, envID bson.ObjectID) (*domain.Environment, []byte, error) {
+func (s *EnvSecretService) loadEnvDEK(ctx context.Context, workspaceID, envID bson.ObjectID) (*domain.Environment, []byte, error) {
 	env, err := s.envRepo.FindByID(ctx, envID)
 	if err != nil {
 		return nil, nil, err
 	}
-	if env == nil || env.OrganizationID != orgID {
+	if env == nil || env.WorkspaceID != workspaceID {
 		return nil, nil, ErrEnvironmentNotFound
 	}
 	wrapped, err := s.keyRepo.FindByScope(ctx, crypto.ScopeEnvironment, envID)
@@ -79,17 +79,17 @@ func (s *EnvSecretService) loadEnvDEK(ctx context.Context, orgID, envID bson.Obj
 	return env, dek, nil
 }
 
-func (s *EnvSecretService) logAudit(ctx context.Context, userID, orgID, resourceID bson.ObjectID, action domain.AuditAction, success bool) {
+func (s *EnvSecretService) logAudit(ctx context.Context, userID, workspaceID, resourceID bson.ObjectID, action domain.AuditAction, success bool) {
 	_ = s.auditRepo.Log(ctx, &domain.AuditEvent{
-		ID:             bson.NewObjectID(),
-		UserID:         userID,
-		ResourceType:   domain.ResourceTypeSharedSecret,
-		ResourceID:     resourceID,
-		OrganizationID: &orgID,
-		Action:         action,
-		Success:        success,
-		Decrypted:      true,
-		Timestamp:      time.Now(),
+		ID:           bson.NewObjectID(),
+		UserID:       userID,
+		ResourceType: domain.ResourceTypeSharedSecret,
+		ResourceID:   resourceID,
+		WorkspaceID:  &workspaceID,
+		Action:       action,
+		Success:      success,
+		Decrypted:    true,
+		Timestamp:    time.Now(),
 	})
 }
 
@@ -101,8 +101,8 @@ func validKind(kind domain.SecretKind) bool {
 	return false
 }
 
-func (s *EnvSecretService) UpsertSecret(ctx context.Context, actor, orgID, envID bson.ObjectID, secret dto.SecretInput) (*dto.EnvSecretDTO, error) {
-	if err := s.requireMember(ctx, actor, orgID, domain.PermSecretWrite); err != nil {
+func (s *EnvSecretService) UpsertSecret(ctx context.Context, actor, workspaceID, envID bson.ObjectID, secret dto.SecretInput) (*dto.EnvSecretDTO, error) {
+	if err := s.requireMember(ctx, actor, workspaceID, domain.PermSecretWrite); err != nil {
 		return nil, err
 	}
 	if !validKind(secret.Kind) {
@@ -116,7 +116,7 @@ func (s *EnvSecretService) UpsertSecret(ctx context.Context, actor, orgID, envID
 	}
 
 	if existing == nil {
-		// Get org to check tier limits
+		// Get workspace to check tier limits
 		env, err := s.envRepo.FindByID(ctx, envID)
 		if err != nil {
 			return nil, err
@@ -124,14 +124,14 @@ func (s *EnvSecretService) UpsertSecret(ctx context.Context, actor, orgID, envID
 		if env == nil {
 			return nil, ErrEnvironmentNotFound
 		}
-		org, err := s.envRepo.FindByID(ctx, env.OrganizationID)
+		workspace, err := s.workspaceRepo.FindByID(ctx, env.WorkspaceID)
 		if err != nil {
 			return nil, err
 		}
-		if org == nil {
-			return nil, ErrOrganizationNotFound
+		if workspace == nil {
+			return nil, ErrWorkspaceNotFound
 		}
-		limits := GetTierLimits(org.Tier)
+		limits := GetTierLimits(workspace.Tier)
 
 		// Count existing secrets in this environment
 		secrets, err := s.secretRepo.FindByEnvironmentAll(ctx, envID)
@@ -143,7 +143,7 @@ func (s *EnvSecretService) UpsertSecret(ctx context.Context, actor, orgID, envID
 		}
 	}
 
-	_, dek, err := s.loadEnvDEK(ctx, orgID, envID)
+	_, dek, err := s.loadEnvDEK(ctx, workspaceID, envID)
 	if err != nil {
 		return nil, err
 	}
@@ -167,18 +167,18 @@ func (s *EnvSecretService) UpsertSecret(ctx context.Context, actor, orgID, envID
 	}
 
 	record := &domain.EnvSecret{
-		ID:             secretID,
-		OrganizationID: orgID,
-		EnvironmentID:  envID,
-		Key:            secret.Key,
-		Kind:           secret.Kind,
-		Version:        version,
-		EncryptedData:  ciphertext,
-		Nonce:          nonce,
-		CreatedBy:      actor,
-		CreatedAt:      now,
-		UpdatedBy:      updatedBy,
-		UpdatedAt:      now,
+		ID:            secretID,
+		WorkspaceID:   workspaceID,
+		EnvironmentID: envID,
+		Key:           secret.Key,
+		Kind:          secret.Kind,
+		Version:       version,
+		EncryptedData: ciphertext,
+		Nonce:         nonce,
+		CreatedBy:     actor,
+		CreatedAt:     now,
+		UpdatedBy:     updatedBy,
+		UpdatedAt:     now,
 	}
 
 	if existing == nil {
@@ -193,7 +193,7 @@ func (s *EnvSecretService) UpsertSecret(ctx context.Context, actor, orgID, envID
 		}
 	}
 
-	s.logAudit(ctx, actor, orgID, envID, domain.AuditActionWrite, true)
+	s.logAudit(ctx, actor, workspaceID, envID, domain.AuditActionWrite, true)
 	return s.toDTO(record).WithValue(secret.Value), nil
 }
 
@@ -315,8 +315,8 @@ func (s *EnvSecretService) GetSecret(ctx context.Context, actor, envID bson.Obje
 	return s.toDTO(secret).WithValue(string(plaintext)), nil
 }
 
-func (s *EnvSecretService) DeleteSecret(ctx context.Context, actor, orgID, envID bson.ObjectID, key string) error {
-	if err := s.requireMember(ctx, actor, orgID, domain.PermSecretWrite); err != nil {
+func (s *EnvSecretService) DeleteSecret(ctx context.Context, actor, workspaceID, envID bson.ObjectID, key string) error {
+	if err := s.requireMember(ctx, actor, workspaceID, domain.PermSecretWrite); err != nil {
 		return err
 	}
 	secret, err := s.secretRepo.FindByKey(ctx, envID, key)
@@ -329,7 +329,7 @@ func (s *EnvSecretService) DeleteSecret(ctx context.Context, actor, orgID, envID
 	if err := s.secretRepo.Delete(ctx, secret.ID); err != nil {
 		return err
 	}
-	s.logAudit(ctx, actor, orgID, envID, domain.AuditActionDelete, true)
+	s.logAudit(ctx, actor, workspaceID, envID, domain.AuditActionDelete, true)
 	return nil
 }
 
@@ -399,7 +399,7 @@ func (s *EnvSecretService) ExportEnvelope(ctx context.Context, actorID, envID bs
 		})
 	}
 
-	s.logAudit(ctx, actorID, env.OrganizationID, envID, domain.AuditActionExport, true)
+	s.logAudit(ctx, actorID, env.WorkspaceID, envID, domain.AuditActionExport, true)
 	return envelope, nil
 }
 

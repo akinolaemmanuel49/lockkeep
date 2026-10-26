@@ -39,11 +39,11 @@ func (r *environmentRepository) FindByID(ctx context.Context, id bson.ObjectID) 
 	return &env, nil
 }
 
-func (r *environmentRepository) FindBySlug(ctx context.Context, orgID, appID bson.ObjectID, slug string) (*domain.Environment, error) {
+func (r *environmentRepository) FindBySlug(ctx context.Context, workspaceID, appID bson.ObjectID, slug string) (*domain.Environment, error) {
 	env, err := r.coll.FindOne(ctx, mongo.Query{Filter: map[string]any{
-		"organization_id": orgID,
-		"application_id":  appID,
-		"slug":            slug,
+		"workspace_id":   workspaceID,
+		"application_id": appID,
+		"slug":           slug,
 	}})
 	if err != nil {
 		if errors.Is(err, mongo.ErrNotFound) {
