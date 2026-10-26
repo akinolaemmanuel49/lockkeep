@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { requireAuth } from "~/lib/auth-guard";
 import type { Route } from "./+types/workspaces";
 import { createWorkspace, fetchWorkspaces } from "~/lib/api/workspaces";
-import type { Workspace } from "~/types";
+import type { Workspace, OrgTier } from "~/types";
 import { useToast } from "~/providers/toast";
 import Nameplate from "~/components/Nameplate";
 import VaultDial from "~/components/VaultDial";
@@ -30,6 +30,24 @@ const slugify = (value: string) =>
     .trim()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+
+function TierBadge({ tier }: { tier: OrgTier }) {
+  const styles: Record<OrgTier, string> = {
+    free: "bg-sand-700/30 text-sand-300 border-sand-500/30",
+    pro: "bg-brass-500/20 text-brass-300 border-brass-500/40",
+    enterprise: "bg-vermillion-500/20 text-vermillion-300 border-vermillion-500/40",
+  };
+  const labels: Record<OrgTier, string> = {
+    free: "Free",
+    pro: "Pro",
+    enterprise: "Enterprise",
+  };
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[0.625rem] font-semibold uppercase tracking-[0.14em] ${styles[tier]}`}>
+      {labels[tier]}
+    </span>
+  );
+}
 
 export default function Workspaces() {
   const { addToast } = useToast();
@@ -165,7 +183,7 @@ export default function Workspaces() {
                     /workspaces/{ws.slug}
                   </p>
                 </div>
-                <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-patina-400" />
+                <TierBadge tier={ws.tier} />
               </div>
 
               <div className="mt-5 flex items-center gap-2 border-t border-brass-500/10 pt-3">

@@ -18,6 +18,7 @@ type EnvironmentService struct {
 	secretRepo     ports.EnvSecretRepository
 	keyRepo        ports.KeyManagementRepository
 	membershipRepo ports.MembershipRepository
+	orgRepo        ports.OrganizationRepository
 	keyProvider    crypto.KeyProvider
 }
 
@@ -27,6 +28,7 @@ func NewEnvironmentService(
 	secretRepo ports.EnvSecretRepository,
 	keyRepo ports.KeyManagementRepository,
 	membershipRepo ports.MembershipRepository,
+	orgRepo ports.OrganizationRepository,
 	keyProvider crypto.KeyProvider,
 ) *EnvironmentService {
 	return &EnvironmentService{
@@ -35,6 +37,7 @@ func NewEnvironmentService(
 		secretRepo:     secretRepo,
 		keyRepo:        keyRepo,
 		membershipRepo: membershipRepo,
+		orgRepo:        orgRepo,
 		keyProvider:    keyProvider,
 	}
 }
@@ -175,6 +178,23 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, userID, orgI
 	}
 	if app == nil || app.OrganizationID != orgID {
 		return nil, ErrApplicationNotFound
+	}
+
+	// Check tier limits for environments per app
+	envs, err := s.envRepo.FindByApplication(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	org, err := s.orgRepo.FindByID(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil {
+		return nil, ErrOrganizationNotFound
+	}
+	limits := GetTierLimits(org.Tier)
+	if err := limits.CheckEnvironmentLimit(len(envs)); err != nil {
+		return nil, err
 	}
 
 	existing, err := s.envRepo.FindBySlug(ctx, orgID, appID, slug)

@@ -102,9 +102,9 @@ func main() {
 	if cfg.KeyWrappingKey == "" {
 		log.Println("WARNING: LOCKKEEP_KEK is not set; using an ephemeral key-wrapping key (wrapped keys become unreadable on restart)")
 	}
-	environmentService := services.NewEnvironmentService(appRepo, envRepo, envSecretRepo, keyMgmtRepo, membershipRepo, keyProvider)
-	envSecretService := services.NewEnvSecretService(envSecretRepo, envRepo, keyMgmtRepo, auditRepo, membershipRepo, keyProvider)
-	serviceAccountService := services.NewServiceAccountService(serviceAccountRepo, apiKeyRepo, envRepo, membershipRepo, cfg.APIKeyHashSecret)
+	environmentService := services.NewEnvironmentService(appRepo, envRepo, envSecretRepo, keyMgmtRepo, membershipRepo, orgRepo, keyProvider)
+	envSecretService := services.NewEnvSecretService(envSecretRepo, envRepo, keyMgmtRepo, auditRepo, membershipRepo, orgRepo, keyProvider)
+	serviceAccountService := services.NewServiceAccountService(serviceAccountRepo, apiKeyRepo, envRepo, membershipRepo, orgRepo, cfg.APIKeyHashSecret)
 
 	// Seed the default crypto policy so clients always have parameters to
 	// derive keys against (no-op when a policy already exists).

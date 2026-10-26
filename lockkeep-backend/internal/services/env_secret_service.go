@@ -19,6 +19,7 @@ type EnvSecretService struct {
 	keyRepo        ports.KeyManagementRepository
 	auditRepo      ports.AuditRepository
 	membershipRepo ports.MembershipRepository
+	orgRepo        ports.OrganizationRepository
 	keyProvider    crypto.KeyProvider
 }
 
@@ -28,6 +29,7 @@ func NewEnvSecretService(
 	keyRepo ports.KeyManagementRepository,
 	auditRepo ports.AuditRepository,
 	membershipRepo ports.MembershipRepository,
+	orgRepo ports.OrganizationRepository,
 	keyProvider crypto.KeyProvider,
 ) *EnvSecretService {
 	return &EnvSecretService{
@@ -36,6 +38,7 @@ func NewEnvSecretService(
 		keyRepo:        keyRepo,
 		auditRepo:      auditRepo,
 		membershipRepo: membershipRepo,
+		orgRepo:        orgRepo,
 		keyProvider:    keyProvider,
 	}
 }
@@ -106,12 +109,41 @@ func (s *EnvSecretService) UpsertSecret(ctx context.Context, actor, orgID, envID
 		return nil, ErrInvalidSecretKind
 	}
 
-	_, dek, err := s.loadEnvDEK(ctx, orgID, envID)
+	// Check tier limits for secrets per environment (only on create, not update)
+	existing, err := s.secretRepo.FindByKey(ctx, envID, secret.Key)
 	if err != nil {
 		return nil, err
 	}
 
-	existing, err := s.secretRepo.FindByKey(ctx, envID, secret.Key)
+	if existing == nil {
+		// Get org to check tier limits
+		env, err := s.envRepo.FindByID(ctx, envID)
+		if err != nil {
+			return nil, err
+		}
+		if env == nil {
+			return nil, ErrEnvironmentNotFound
+		}
+		org, err := s.envRepo.FindByID(ctx, env.OrganizationID)
+		if err != nil {
+			return nil, err
+		}
+		if org == nil {
+			return nil, ErrOrganizationNotFound
+		}
+		limits := GetTierLimits(org.Tier)
+
+		// Count existing secrets in this environment
+		secrets, err := s.secretRepo.FindByEnvironmentAll(ctx, envID)
+		if err != nil {
+			return nil, err
+		}
+		if err := limits.CheckSecretLimit(len(secrets)); err != nil {
+			return nil, err
+		}
+	}
+
+	_, dek, err := s.loadEnvDEK(ctx, orgID, envID)
 	if err != nil {
 		return nil, err
 	}

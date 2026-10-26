@@ -9,7 +9,7 @@ import {
   fetchWorkspaceTeams,
   updateWorkspace,
 } from "~/lib/api/workspaces";
-import type { Workspace, WorkspaceTeam } from "~/types";
+import type { Workspace, WorkspaceTeam, OrgTier } from "~/types";
 import { useToast } from "~/providers/toast";
 import { useAuth } from "~/providers/auth";
 import Nameplate from "~/components/Nameplate";
@@ -29,6 +29,24 @@ const slugify = (value: string) =>
     .trim()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+
+function TierBadge({ tier }: { tier: OrgTier }) {
+  const styles: Record<OrgTier, string> = {
+    free: "bg-sand-700/30 text-sand-300 border-sand-500/30",
+    pro: "bg-brass-500/20 text-brass-300 border-brass-500/40",
+    enterprise: "bg-vermillion-500/20 text-vermillion-300 border-vermillion-500/40",
+  };
+  const labels: Record<OrgTier, string> = {
+    free: "Free",
+    pro: "Pro",
+    enterprise: "Enterprise",
+  };
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[0.625rem] font-semibold uppercase tracking-[0.14em] ${styles[tier]}`}>
+      {labels[tier]}
+    </span>
+  );
+}
 
 function DetailRow({
   label,
@@ -259,6 +277,7 @@ export default function WorkspaceDetail() {
             <span className="h-2 w-2 rounded-full bg-patina-400" />
             Active
           </span>
+          <TierBadge tier={workspace.tier} />
           {isOwner && (
             <>
               <button onClick={openEdit} className="lk-btn lk-btn--ghost">
@@ -284,6 +303,9 @@ export default function WorkspaceDetail() {
             <DetailRow label="Owner">
               {workspace.ownerId.slice(0, 10)}
             </DetailRow>
+            <DetailRow label="Tier">
+              <TierBadge tier={workspace.tier} />
+            </DetailRow>
             <DetailRow label="2FA">
               {workspace.settings.require2FA ? "Enforced" : "Optional"}
             </DetailRow>
@@ -294,6 +316,24 @@ export default function WorkspaceDetail() {
               {new Date(workspace.createdAt).toLocaleDateString()}
             </DetailRow>
           </div>
+          {workspace.tier === "free" && (
+            <div className="mt-4 rounded-lg border border-brass-500/20 bg-brass-500/10 p-3">
+              <p className="text-xs text-brass-300">
+                You're on the Free plan. Upgrade to Pro for more workspaces, team
+                members, service accounts, and environments.
+              </p>
+              <button
+                type="button"
+                className="mt-2 lk-btn lk-btn--primary text-xs"
+                onClick={() => {
+                  // TODO: Navigate to billing/upgrade page
+                  alert("Upgrade flow not implemented yet");
+                }}
+              >
+                Upgrade to Pro
+              </button>
+            </div>
+          )}
         </section>
 
         <div className="flex flex-col gap-5 lg:col-span-2">

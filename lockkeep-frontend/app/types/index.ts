@@ -135,6 +135,8 @@ export interface SetCurrentPolicyRequest {
 
 // ─── Workspace (organization) DTOs ───────────────────────────────
 
+export type OrgTier = "free" | "pro" | "enterprise";
+
 export interface WorkspaceSettings {
   require2FA: boolean;
   defaultTeamRole: string;
@@ -146,6 +148,7 @@ export interface Workspace {
   slug: string;
   ownerId: string;
   settings: WorkspaceSettings;
+  tier: OrgTier;
   createdAt: string;
   updatedAt: string;
 }

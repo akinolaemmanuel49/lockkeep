@@ -26,6 +26,7 @@ type ServiceAccountService struct {
 	apiKeyRepo     ports.ApiKeyRepository
 	envRepo        ports.EnvironmentRepository
 	membershipRepo ports.MembershipRepository
+	orgRepo        ports.OrganizationRepository
 	hashSecret     []byte
 }
 
@@ -34,6 +35,7 @@ func NewServiceAccountService(
 	apiKeyRepo ports.ApiKeyRepository,
 	envRepo ports.EnvironmentRepository,
 	membershipRepo ports.MembershipRepository,
+	orgRepo ports.OrganizationRepository,
 	hashSecret string,
 ) *ServiceAccountService {
 	return &ServiceAccountService{
@@ -41,6 +43,7 @@ func NewServiceAccountService(
 		apiKeyRepo:     apiKeyRepo,
 		envRepo:        envRepo,
 		membershipRepo: membershipRepo,
+		orgRepo:        orgRepo,
 		hashSecret:     []byte(hashSecret),
 	}
 }
@@ -63,6 +66,25 @@ func (s *ServiceAccountService) CreateServiceAccount(ctx context.Context, userID
 	if err := s.requireMember(ctx, userID, orgID, domain.PermSecretWrite); err != nil {
 		return nil, err
 	}
+
+	// Check tier limits for service accounts
+	org, err := s.orgRepo.FindByID(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil {
+		return nil, ErrOrganizationNotFound
+	}
+	limits := GetTierLimits(org.Tier)
+
+	existing, err := s.saRepo.FindByOrganization(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	if err := limits.CheckServiceAccountLimit(len(existing)); err != nil {
+		return nil, err
+	}
+
 	account := &domain.ServiceAccount{
 		ID:             bson.NewObjectID(),
 		OrganizationID: orgID,
@@ -145,6 +167,30 @@ func (s *ServiceAccountService) MintApiKey(ctx context.Context, userID, orgID, s
 	}
 	if env == nil || env.OrganizationID != orgID {
 		return nil, "", ErrEnvironmentNotFound
+	}
+
+	// Check tier limits for API keys per service account
+	org, err := s.orgRepo.FindByID(ctx, orgID)
+	if err != nil {
+		return nil, "", err
+	}
+	if org == nil {
+		return nil, "", ErrOrganizationNotFound
+	}
+	limits := GetTierLimits(org.Tier)
+
+	existingKeys, err := s.apiKeyRepo.FindByServiceAccount(ctx, serviceAccountID)
+	if err != nil {
+		return nil, "", err
+	}
+	activeKeys := 0
+	for _, k := range existingKeys {
+		if k.RevokedAt == nil {
+			activeKeys++
+		}
+	}
+	if err := limits.CheckAPIKeyLimit(activeKeys); err != nil {
+		return nil, "", err
 	}
 
 	raw, prefix, err := s.newRawKey()
