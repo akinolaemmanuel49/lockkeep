@@ -46,6 +46,10 @@ func (h *WorkspaceHandler) Create(c *gin.Context) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}
+		if errors.Is(err, services.ErrTierLimitExceeded) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Workspace limit reached for current tier. Upgrade to create more workspaces."})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

@@ -57,6 +57,8 @@ func (h *EnvironmentHandler) Create(c *gin.Context) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		case errors.Is(err, services.ErrApplicationNotFound):
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		case errors.Is(err, services.ErrTierLimitExceeded):
+			c.JSON(http.StatusForbidden, gin.H{"error": "Environment limit reached for current tier. Upgrade to create more environments."})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		}

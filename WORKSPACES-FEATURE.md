@@ -290,6 +290,95 @@ Tier limits enforced at service layer:
 | Custom roles | ❌ | ✅ | ✅ |
 | SIEM export | ❌ | ❌ | ✅ |
 
+### 10.1 Pricing (Proposed)
+
+| Tier | Monthly | Yearly (20% off) |
+|------|---------|------------------|
+| **Free** | $0 | $0 |
+| **Pro** | $12/workspace/month | $115/workspace/year |
+| **Enterprise** | $49/workspace/month | $470/workspace/year |
+
+> **Note**: Pricing is per workspace, not per user. A user can own multiple workspaces on different tiers.
+
+### 10.2 Upgrade Flow (UI)
+
+When a user on **Free tier** attempts a tier-gated action (create service account, mint API key, exceed environment/secret limits), the UI should:
+
+1. **Show inline upgrade prompt** — Context-aware message explaining what's blocked:
+   - *Service Accounts tab*: "Service accounts require Pro or Enterprise. Upgrade to unlock."
+   - *Secrets list (at limit)*: "Secret limit reached (50/50). Upgrade to Pro for 500 secrets/env."
+   - *Environment create (at limit)*: "Environment limit reached (2/2). Upgrade for 5 per app."
+
+2. **Navigate to Upgrade page** — Clicking "Upgrade" opens `/workspaces/:slug/upgrade` with:
+   - Current tier badge + usage meters (e.g., "Service accounts: 0/0")
+   - Three tier cards (Free/Pro/Enterprise) with feature comparison
+   - Monthly/Yearly toggle with savings badge
+   - **Paystack checkout button** (placeholder — integration not implemented)
+
+3. **Post-payment** — On successful payment (webhook or redirect):
+   - Backend receives tier upgrade notification
+   - Workspace `tier` field updated via `UpdateWorkspaceTier`
+   - UI refreshes, gated features unlock immediately
+
+### 10.3 Paystack Integration (Documentation Only)
+
+> **Not implemented** — For future reference only.
+
+**Backend endpoints needed:**
+```
+POST   /api/v2/workspaces/:slug/checkout-session   // Create Paystack transaction
+POST   /api/v2/webhooks/paystack                   // Handle payment webhook
+GET    /api/v2/workspaces/:slug/subscription       // Current subscription status
+```
+
+**Paystack transaction initialization:**
+```go
+type CheckoutRequest struct {
+    Tier       WorkspaceTier `json:"tier" binding:"required,oneof=pro enterprise"`
+    BillingCycle string      `json:"billingCycle" binding:"required,oneof=monthly yearly"`
+    Email      string        `json:"email" binding:"required,email"` // User's email
+}
+
+type CheckoutResponse struct {
+    AuthorizationURL string `json:"authorizationUrl"` // Redirect user here
+    Reference        string `json:"reference"`        // Store for webhook verification
+}
+```
+
+**Webhook payload (Paystack):**
+```json
+{
+  "event": "charge.success",
+  "data": {
+    "reference": "txn_123",
+    "customer": { "email": "user@example.com" },
+    "metadata": { "workspace_id": "ws_abc", "tier": "pro", "billing_cycle": "monthly" },
+    "amount": 1200 // in kobo (₦12.00) — convert to USD server-side
+  }
+}
+```
+
+**Verification flow:**
+1. Validate webhook signature (HMAC-SHA512 with Paystack secret key)
+2. Look up workspace by `metadata.workspace_id`
+3. Verify amount matches expected tier + billing cycle
+4. Call `workspaceService.UpdateWorkspaceTier(ctx, userID, workspaceID, newTier)`
+5. Return 200 OK to Paystack
+
+### 10.4 Error Handling for Tier-Gated Actions
+
+All tier-gated endpoints now return `403 Forbidden` with descriptive messages when `ErrTierLimitExceeded`:
+
+| Endpoint | Free Tier Error Message |
+|----------|------------------------|
+| `POST /workspaces` | "Workspace limit reached for current tier. Upgrade to create more workspaces." |
+| `POST /workspaces/:slug/service-accounts` | "Service accounts not available on Free tier. Upgrade to Pro or Enterprise." |
+| `POST /workspaces/:slug/service-accounts/:id/api-keys` | "API keys not available on Free tier. Upgrade to Pro or Enterprise." |
+| `POST /workspaces/:slug/applications/:appSlug/environments` | "Environment limit reached for current tier. Upgrade to create more environments." |
+| `POST /workspaces/:slug/.../secrets` | "Secret limit reached for current tier. Upgrade to create more secrets." |
+
+Frontend should parse these messages and render the upgrade prompt.
+
 ---
 
 ## 11. Refactor Summary: Organization → Workspace

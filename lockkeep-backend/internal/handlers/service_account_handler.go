@@ -48,6 +48,8 @@ func (h *ServiceAccountHandler) Create(c *gin.Context) {
 		switch {
 		case errors.Is(err, services.ErrEntityHasNoRoles), errors.Is(err, services.ErrEntityHasInvalidRoles):
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		case errors.Is(err, services.ErrTierLimitExceeded):
+			c.JSON(http.StatusForbidden, gin.H{"error": "Service accounts not available on Free tier. Upgrade to Pro or Enterprise."})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		}
@@ -169,6 +171,8 @@ func (h *ServiceAccountHandler) MintApiKey(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		case errors.Is(err, services.ErrApiKeyScopesInvalid):
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		case errors.Is(err, services.ErrTierLimitExceeded):
+			c.JSON(http.StatusForbidden, gin.H{"error": "API keys not available on Free tier. Upgrade to Pro or Enterprise."})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		}

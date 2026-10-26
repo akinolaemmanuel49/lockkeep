@@ -119,6 +119,8 @@ func (h *EnvSecretHandler) Upsert(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		case errors.Is(err, services.ErrInvalidSecretKind):
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		case errors.Is(err, services.ErrTierLimitExceeded):
+			c.JSON(http.StatusForbidden, gin.H{"error": "Secret limit reached for current tier. Upgrade to create more secrets."})
 		default:
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		}
