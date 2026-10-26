@@ -78,39 +78,9 @@ export default function Workspaces() {
     };
   }, [addToast]);
 
-const openCreate = () => {
+  const openCreate = () => {
     // Redirect to upgrade/pricing page for new workspace creation
     navigate("/workspaces/upgrade");
-  };
-
-  const handleNameChange = (value: string) => {
-    setName(value);
-    if (!slugTouched) setSlug(slugify(value));
-  };
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !slug.trim()) {
-      addToast("Name and slug are required", "error");
-      return;
-    }
-
-    setIsCreating(true);
-    try {
-      const ws = await createWorkspace({
-        name: name.trim(),
-        slug: slugify(slug),
-      });
-      addToast("Workspace established", "success");
-      navigate(`/workspaces/${ws.slug}`);
-    } catch (err) {
-      addToast(
-        err instanceof Error ? err.message : "Failed to create workspace",
-        "error",
-      );
-    } finally {
-      setIsCreating(false);
-    }
   };
 
   return (
@@ -204,46 +174,6 @@ const openCreate = () => {
               </div>
             </Link>
           ))}
-        </div>
-      )}
-    </div>
-  );
-}
-                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-sm text-sand-600">
-                    /workspaces/
-                  </span>
-                  <input
-                    type="text"
-                    value={slug}
-                    onChange={(e) => {
-                      setSlugTouched(true);
-                      setSlug(slugify(e.target.value));
-                    }}
-                    placeholder="acme-payments"
-                    required
-                    className="lk-input pl-28 font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="mt-2 flex justify-end gap-3 border-t border-brass-500/15 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateOpen(false)}
-                  className="lk-btn lk-btn--ghost"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCreating}
-                  className="lk-btn lk-btn--primary"
-                >
-                  {isCreating ? "Establishing..." : "Establish"}
-                </button>
-              </div>
-            </form>
-          </div>
         </div>
       )}
     </div>
