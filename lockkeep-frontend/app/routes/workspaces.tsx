@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { requireAuth } from "~/lib/auth-guard";
 import type { Route } from "./+types/workspaces";
-import { fetchWorkspaces } from "~/lib/api/workspaces";
+import { fetchWorkspaces, createWorkspace } from "~/lib/api/workspaces";
 import type { Workspace, WorkspaceTier } from "~/types";
 import { useToast } from "~/providers/toast";
 import Nameplate from "~/components/Nameplate";
@@ -49,12 +49,41 @@ function TierBadge({ tier }: { tier: WorkspaceTier }) {
   );
 }
 
+function getUserHighestTier(workspaces: Workspace[]): WorkspaceTier {
+  let highest: WorkspaceTier = "free";
+  for (const ws of workspaces) {
+    if (ws.tier === "enterprise") return "enterprise";
+    if (ws.tier === "pro" && highest === "free") highest = "pro";
+  }
+  return highest;
+}
+
+function getWorkspaceLimit(tier: WorkspaceTier): number {
+  switch (tier) {
+    case "free":
+      return 1;
+    case "pro":
+      return 5;
+    case "enterprise":
+      return 999;
+    default:
+      return 1;
+  }
+}
+
 export default function Workspaces() {
   const { addToast } = useToast();
   const navigate = useNavigate();
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  // Modal state for creating additional workspaces
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,9 +108,62 @@ export default function Workspaces() {
   }, [addToast]);
 
   const openCreate = () => {
-    // Redirect to upgrade/pricing page for new workspace creation
-    navigate("/workspaces/upgrade");
+    // First workspace: simple inline creation (handled by empty state)
+    // Additional workspaces: open modal
+    if (workspaces.length === 0) return;
+    
+    const highestTier = getUserHighestTier(workspaces);
+    const limit = getWorkspaceLimit(highestTier);
+    
+    if (workspaces.length >= limit) {
+      // At limit - show upgrade page
+      navigate("/workspaces/upgrade");
+      return;
+    }
+    
+    // Under limit - open quick create modal
+    setName("");
+    setSlug("");
+    setSlugTouched(false);
+    setIsCreateOpen(true);
   };
+
+  const handleNameChange = (value: string) => {
+    setName(value);
+    if (!slugTouched) setSlug(slugify(value));
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !slug.trim()) {
+      addToast("Name and slug are required", "error");
+      return;
+    }
+
+    setIsCreating(true);
+    try {
+      const ws = await createWorkspace({
+        name: name.trim(),
+        slug: slugify(slug),
+      });
+      addToast("Workspace established", "success");
+      setIsCreateOpen(false);
+      navigate(`/workspaces/${ws.slug}`);
+    } catch (err) {
+      addToast(
+        err instanceof Error ? err.message : "Failed to create workspace",
+        "error",
+      );
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
+  // Determine if user is creating their first workspace
+  const isFirstWorkspace = workspaces.length === 0;
+  const highestTier = getUserHighestTier(workspaces);
+  const workspaceLimit = getWorkspaceLimit(highestTier);
+  const atWorkspaceLimit = workspaces.length >= workspaceLimit;
 
   return (
     <div>
@@ -105,75 +187,224 @@ export default function Workspaces() {
             <line x1="12" y1="5" x2="12" y2="19" />
             <line x1="5" y1="12" x2="19" y2="12" />
           </svg>
-          Establish Workspace
+          {isFirstWorkspace ? "Create First Workspace" : "Add Workspace"}
         </button>
       </div>
 
       {isLoading ? (
         <div className="flex items-center justify-center gap-3 py-24 text-sand-500">
           <div className="h-5 w-5 animate-spin rounded-full border-2 border-brass-600 border-t-brass-400" />
-          <span>Registering workspaces...</span>
+          <span>Loading workspaces...</span>
         </div>
-      ) : workspaces.length === 0 ? (
-        <div className="flex flex-col items-center py-20 text-center">
+      ) : isFirstWorkspace ? (
+        // FIRST WORKSPACE - Simple inline creation (Free tier)
+        <div className="flex flex-col items-center py-20 text-center max-w-md mx-auto">
           <VaultDial size={120} className="text-brass-700 opacity-60" />
           <p className="mt-5 font-display text-lg font-medium text-sand-400">
-            No workspaces on file
+            No workspaces yet
           </p>
           <p className="mt-1 mb-6 max-w-sm text-sm text-sand-600">
-            Establish a workspace to share secrets, teams, and environments with
-            your crew.
+            Create your first workspace to start sharing secrets with your team.
+            Starts on the Free tier — upgrade anytime.
           </p>
-          <button onClick={openCreate} className="lk-btn lk-btn--primary">
-            Establish Your First Workspace
-          </button>
+          
+          <form onSubmit={handleCreate} className="w-full flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5 text-left">
+              <label className="text-xs font-semibold uppercase tracking-[0.14em] text-sand-500">
+                Workspace Name *
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g., Acme Payments"
+                required
+                autoFocus
+                className="lk-input"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5 text-left">
+              <label className="text-xs font-semibold uppercase tracking-[0.14em] text-sand-500">
+                Slug *
+              </label>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-sm text-sand-600">
+                  /workspaces/
+                </span>
+                <input
+                  type="text"
+                  value={slug}
+                  onChange={(e) => {
+                    setSlugTouched(true);
+                    setSlug(slugify(e.target.value));
+                  }}
+                  placeholder="acme-payments"
+                  required
+                  className="lk-input pl-28 font-mono"
+                />
+              </div>
+            </div>
+
+            <p className="text-xs text-center text-sand-600">
+              Free tier: 1 workspace, 3 members, 2 environments/app, 50 secrets/env
+            </p>
+
+            <button
+              type="submit"
+              disabled={isCreating}
+              className="lk-btn lk-btn--primary w-full"
+            >
+              {isCreating ? "Creating..." : "Create Free Workspace"}
+            </button>
+          </form>
+
+          <p className="mt-4 text-xs text-sand-500">
+            Need more? <a href="/workspaces/upgrade" className="underline hover:text-brass-400">View Pro & Enterprise plans</a>
+          </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {workspaces.map((ws) => (
-            <Link
-              key={ws.id}
-              to={`/workspaces/${ws.slug}`}
-              className="plate group p-6 transition-colors hover:border-brass-400/40"
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <h2 className="truncate font-display text-xl font-medium text-ivory">
-                    {ws.name}
-                  </h2>
-                  <p className="mt-1 truncate font-mono text-sm text-brass-400/80">
-                    /workspaces/{ws.slug}
+        // HAS WORKSPACES - Show list + quick add
+        <>
+          {atWorkspaceLimit && (
+            <div className="mb-6 plate p-4 border border-brass-500/20 bg-brass-500/10">
+              <div className="flex items-center gap-3">
+                <svg className="h-5 w-5 text-brass-400 shrink-0" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
+                </svg>
+                <div>
+                  <p className="text-sm font-medium text-brass-300">Workspace limit reached</p>
+                  <p className="text-xs text-sand-500">
+                    Your {highestTier} plan allows {workspaceLimit} workspace{workspaceLimit !== 1 ? "s" : ""}.{" "}
+                    <a href="/workspaces/upgrade" className="underline hover:text-brass-400">Upgrade to create more</a>.
                   </p>
                 </div>
-                <TierBadge tier={ws.tier} />
+              </div>
+            </div>
+          )}
+          
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            {workspaces.map((ws) => (
+              <Link
+                key={ws.id}
+                to={`/workspaces/${ws.slug}`}
+                className="plate group p-6 transition-colors hover:border-brass-400/40"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <h2 className="truncate font-display text-xl font-medium text-ivory">
+                      {ws.name}
+                    </h2>
+                    <p className="mt-1 truncate font-mono text-sm text-brass-400/80">
+                      /workspaces/{ws.slug}
+                    </p>
+                  </div>
+                  <TierBadge tier={ws.tier} />
+                </div>
+
+                <div className="mt-5 flex items-center gap-2 border-t border-brass-500/10 pt-3">
+                  <span className="text-[0.625rem] uppercase tracking-[0.18em] text-sand-600">
+                    Registered
+                  </span>
+                  <span className="h-px flex-1 bg-brass-500/15" />
+                  <span className="font-mono text-[0.625rem] text-sand-600">
+                    {new Date(ws.createdAt).toLocaleDateString()}
+                  </span>
+                </div>
+
+                <div className="mt-4 flex items-center gap-2 text-sm font-medium text-brass-300">
+                  Enter workspace
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    className="transition-transform group-hover:translate-x-1"
+                  >
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Quick Create Modal for additional workspaces */}
+      {isCreateOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-coal-950/85 p-4 backdrop-blur-sm">
+          <div
+            className="plate w-full max-w-md p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-5">
+              <Nameplate>New Workspace</Nameplate>
+              <h2 className="mt-1.5 font-display text-xl font-medium text-ivory">
+                Add Workspace
+              </h2>
+              <p className="mt-1 text-sm text-sand-500">
+                Your {highestTier} plan: {workspaces.length}/{workspaceLimit} workspaces used
+              </p>
+            </div>
+
+            <form onSubmit={handleCreate} className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold uppercase tracking-[0.14em] text-sand-500">
+                  Name *
+                </label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => handleNameChange(e.target.value)}
+                  placeholder="e.g., Acme Payments"
+                  required
+                  autoFocus
+                  className="lk-input"
+                />
               </div>
 
-              <div className="mt-5 flex items-center gap-2 border-t border-brass-500/10 pt-3">
-                <span className="text-[0.625rem] uppercase tracking-[0.18em] text-sand-600">
-                  Registered
-                </span>
-                <span className="h-px flex-1 bg-brass-500/15" />
-                <span className="font-mono text-[0.625rem] text-sand-600">
-                  {new Date(ws.createdAt).toLocaleDateString()}
-                </span>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold uppercase tracking-[0.14em] text-sand-500">
+                  Slug *
+                </label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-sm text-sand-600">
+                    /workspaces/
+                  </span>
+                  <input
+                    type="text"
+                    value={slug}
+                    onChange={(e) => {
+                      setSlugTouched(true);
+                      setSlug(slugify(e.target.value));
+                    }}
+                    placeholder="acme-payments"
+                    required
+                    className="lk-input pl-28 font-mono"
+                  />
+                </div>
               </div>
 
-              <div className="mt-4 flex items-center gap-2 text-sm font-medium text-brass-300">
-                Enter workspace
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  className="transition-transform group-hover:translate-x-1"
+              <div className="mt-2 flex justify-end gap-3 border-t border-brass-500/15 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateOpen(false)}
+                  className="lk-btn lk-btn--ghost"
                 >
-                  <polyline points="9 18 15 12 9 6" />
-                </svg>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreating}
+                  className="lk-btn lk-btn--primary"
+                >
+                  {isCreating ? "Creating..." : "Create Workspace"}
+                </button>
               </div>
-            </Link>
-          ))}
+            </form>
+          </div>
         </div>
       )}
     </div>
