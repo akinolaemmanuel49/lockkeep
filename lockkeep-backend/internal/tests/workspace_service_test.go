@@ -37,7 +37,7 @@ func TestWorkspaceService_CreateWorkspace(t *testing.T) {
 		workspaceRepo.On("Create", mock.Anything, mock.AnythingOfType("*domain.Workspace")).Return(nil)
 		membershipRepo.On("Create", mock.Anything, mock.AnythingOfType("*domain.Membership")).Return(nil)
 
-		workspace, err := svc.CreateWorkspace(context.Background(), userID, name, slug)
+		workspace, err := svc.CreateWorkspace(context.Background(), userID, name, slug, domain.WorkspaceTierPro)
 
 		assert.NoError(t, err)
 		assert.NotNil(t, workspace)
@@ -59,7 +59,7 @@ func TestWorkspaceService_CreateWorkspace(t *testing.T) {
 		workspaceRepo.On("FindBySlug", mock.Anything, slug).Return(existing, nil)
 		workspaceRepo.On("FindByMember", mock.Anything, userID).Return([]domain.Workspace{}, nil)
 
-		_, err := svc.CreateWorkspace(context.Background(), userID, "Test", slug)
+		_, err := svc.CreateWorkspace(context.Background(), userID, "Test", slug, domain.WorkspaceTierPro)
 
 		assert.ErrorIs(t, err, services.ErrWorkspaceSlugTaken)
 		workspaceRepo.AssertExpectations(t)

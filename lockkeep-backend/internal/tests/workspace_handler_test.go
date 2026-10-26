@@ -56,7 +56,7 @@ func TestWorkspaceHandler_Create(t *testing.T) {
 	}
 
 	// Use mock.Anything for userID since it's generated in middleware
-	mockSvc.On("CreateWorkspace", mock.Anything, mock.AnythingOfType("bson.ObjectID"), "Test Org", "test-workspace").
+	mockSvc.On("CreateWorkspace", mock.Anything, mock.AnythingOfType("bson.ObjectID"), "Test Org", "test-workspace", mock.AnythingOfType("domain.WorkspaceTier")).
 		Return(workspace, nil)
 
 	body := `{"name":"Test Org","slug":"test-workspace"}`

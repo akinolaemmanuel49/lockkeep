@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { requireAuth } from "~/lib/auth-guard";
 import type { Route } from "./+types/workspaces";
-import { createWorkspace, fetchWorkspaces } from "~/lib/api/workspaces";
+import { fetchWorkspaces } from "~/lib/api/workspaces";
 import type { Workspace, WorkspaceTier } from "~/types";
 import { useToast } from "~/providers/toast";
 import Nameplate from "~/components/Nameplate";
@@ -55,12 +55,6 @@ export default function Workspaces() {
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [slugTouched, setSlugTouched] = useState(false);
-  const [isCreating, setIsCreating] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,11 +78,9 @@ export default function Workspaces() {
     };
   }, [addToast]);
 
-  const openCreate = () => {
-    setName("");
-    setSlug("");
-    setSlugTouched(false);
-    setIsCreateOpen(true);
+const openCreate = () => {
+    // Redirect to upgrade/pricing page for new workspace creation
+    navigate("/workspaces/upgrade");
   };
 
   const handleNameChange = (value: string) => {
@@ -214,42 +206,9 @@ export default function Workspaces() {
           ))}
         </div>
       )}
-
-      {/* Create modal */}
-      {isCreateOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-coal-950/85 p-4 backdrop-blur-sm">
-          <div
-            className="plate w-full max-w-md p-6"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-5">
-              <Nameplate>New Workspace</Nameplate>
-              <h2 className="mt-1.5 font-display text-xl font-medium text-ivory">
-                Establish a Workspace
-              </h2>
-            </div>
-
-            <form onSubmit={handleCreate} className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold uppercase tracking-[0.14em] text-sand-500">
-                  Name *
-                </label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => handleNameChange(e.target.value)}
-                  placeholder="e.g., Acme Payments"
-                  required
-                  autoFocus
-                  className="lk-input"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold uppercase tracking-[0.14em] text-sand-500">
-                  Slug *
-                </label>
-                <div className="relative">
+    </div>
+  );
+}
                   <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-sm text-sand-600">
                     /workspaces/
                   </span>

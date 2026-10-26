@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/domain"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/dto"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/middleware"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/ports"
@@ -23,6 +24,7 @@ func NewWorkspaceHandler(workspaceService ports.WorkspaceService) *WorkspaceHand
 type CreateWorkspaceRequest struct {
 	Name string `json:"name" binding:"required"`
 	Slug string `json:"slug" binding:"required"`
+	Tier domain.WorkspaceTier `json:"tier,omitempty"`
 }
 
 func (h *WorkspaceHandler) Create(c *gin.Context) {
@@ -40,7 +42,7 @@ func (h *WorkspaceHandler) Create(c *gin.Context) {
 		return
 	}
 
-	workspace, err := h.workspaceService.CreateWorkspace(c.Request.Context(), objID, req.Name, req.Slug)
+	workspace, err := h.workspaceService.CreateWorkspace(c.Request.Context(), objID, req.Name, req.Slug, req.Tier)
 	if err != nil {
 		if errors.Is(err, services.ErrWorkspaceSlugTaken) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})

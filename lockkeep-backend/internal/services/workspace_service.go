@@ -27,7 +27,7 @@ func NewWorkspaceService(workspaceRepo ports.WorkspaceRepository, membershipRepo
 	return svc
 }
 
-func (s *WorkspaceService) CreateWorkspace(ctx context.Context, userID bson.ObjectID, name, slug string) (*domain.Workspace, error) {
+func (s *WorkspaceService) CreateWorkspace(ctx context.Context, userID bson.ObjectID, name, slug string, tier domain.WorkspaceTier) (*domain.Workspace, error) {
 	// Check tier limits for workspace count
 	userWorkspaces, err := s.workspaceRepo.FindByMember(ctx, userID)
 	if err != nil {
@@ -58,6 +58,11 @@ func (s *WorkspaceService) CreateWorkspace(ctx context.Context, userID bson.Obje
 		return nil, ErrWorkspaceSlugTaken
 	}
 
+	// Default to Free if not specified
+	if tier == "" {
+		tier = domain.WorkspaceTierFree
+	}
+
 	workspace := &domain.Workspace{
 		ID:      bson.NewObjectID(),
 		Name:    name,
@@ -66,7 +71,7 @@ func (s *WorkspaceService) CreateWorkspace(ctx context.Context, userID bson.Obje
 		Settings: domain.WorkspaceSettings{
 			DefaultTeamRole: domain.RoleTeamUser,
 		},
-		Tier:      domain.WorkspaceTierFree,
+		Tier:      tier,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	}

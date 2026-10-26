@@ -16,8 +16,8 @@ type MockWorkspaceService struct {
 
 var _ ports.WorkspaceService = (*MockWorkspaceService)(nil)
 
-func (m *MockWorkspaceService) CreateWorkspace(ctx context.Context, userID bson.ObjectID, name, slug string) (*domain.Workspace, error) {
-	args := m.Called(ctx, userID, name, slug)
+func (m *MockWorkspaceService) CreateWorkspace(ctx context.Context, userID bson.ObjectID, name, slug string, tier domain.WorkspaceTier) (*domain.Workspace, error) {
+	args := m.Called(ctx, userID, name, slug, tier)
 	if v := args.Get(0); v != nil {
 		return v.(*domain.Workspace), args.Error(1)
 	}

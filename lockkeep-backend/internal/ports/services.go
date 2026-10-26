@@ -26,7 +26,7 @@ type UserService interface {
 }
 
 type WorkspaceService interface {
-	CreateWorkspace(ctx context.Context, userID bson.ObjectID, name, slug string) (*domain.Workspace, error)
+	CreateWorkspace(ctx context.Context, userID bson.ObjectID, name, slug string, tier domain.WorkspaceTier) (*domain.Workspace, error)
 	GetWorkspaceBySlug(ctx context.Context, slug string) (*domain.Workspace, error)
 	ListWorkspacesByUser(ctx context.Context, userID bson.ObjectID) ([]domain.Workspace, error)
 	UpdateWorkspace(ctx context.Context, userID bson.ObjectID, workspaceID bson.ObjectID, update dto.UpdateWorkspaceDTO) (*domain.Workspace, error)

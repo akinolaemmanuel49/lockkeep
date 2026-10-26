@@ -19,6 +19,7 @@ export async function fetchWorkspaces(): Promise<Workspace[]> {
 export async function createWorkspace(input: {
   name: string;
   slug: string;
+  tier?: "free" | "pro" | "enterprise";
 }): Promise<Workspace> {
   const res = await authFetch(`${config.LOCKKEEP_API_URI}/workspaces`, {
     method: "POST",
