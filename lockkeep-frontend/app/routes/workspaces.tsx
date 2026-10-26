@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { requireAuth } from "~/lib/auth-guard";
 import type { Route } from "./+types/workspaces";
 import { fetchWorkspaces, createWorkspace } from "~/lib/api/workspaces";
@@ -74,6 +74,7 @@ function getWorkspaceLimit(tier: WorkspaceTier): number {
 export default function Workspaces() {
   const { addToast } = useToast();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -84,6 +85,26 @@ export default function Workspaces() {
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
+  const [createTier, setCreateTier] = useState<WorkspaceTier | undefined>();
+
+  // Parse query params from pricing page on mount
+  useEffect(() => {
+    const tierParam = searchParams.get("tier") as WorkspaceTier | null;
+    const billingParam = searchParams.get("billing") as "monthly" | "yearly" | null;
+    const redirectParam = searchParams.get("redirect");
+
+    if (tierParam && ["free", "pro", "enterprise"].includes(tierParam)) {
+      setCreateTier(tierParam);
+    }
+    // Clear redirect param after reading
+    if (redirectParam) {
+      const newParams = new URLSearchParams(searchParams);
+      newParams.delete("redirect");
+      newParams.delete("tier");
+      newParams.delete("billing");
+      setSearchParams(newParams, { replace: true });
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     let cancelled = false;
@@ -116,12 +137,14 @@ export default function Workspaces() {
     const limit = getWorkspaceLimit(highestTier);
     
     if (workspaces.length >= limit) {
-      // At limit - show upgrade page
-      navigate("/workspaces/upgrade");
+      // At limit - show pricing page
+      navigate("/pricing?limit=workspaces");
       return;
     }
     
-    // Under limit - open quick create modal
+    // Under limit - open quick create modal with current tier
+    const highest = getUserHighestTier(workspaces);
+    setCreateTier(highest);
     setName("");
     setSlug("");
     setSlugTouched(false);
@@ -145,9 +168,11 @@ export default function Workspaces() {
       const ws = await createWorkspace({
         name: name.trim(),
         slug: slugify(slug),
+        tier: createTier === "free" ? undefined : createTier,
       });
       addToast("Workspace established", "success");
       setIsCreateOpen(false);
+      setCreateTier(undefined);
       navigate(`/workspaces/${ws.slug}`);
     } catch (err) {
       addToast(
@@ -164,6 +189,9 @@ export default function Workspaces() {
   const highestTier = getUserHighestTier(workspaces);
   const workspaceLimit = getWorkspaceLimit(highestTier);
   const atWorkspaceLimit = workspaces.length >= workspaceLimit;
+
+  // For first workspace, use tier from pricing page if available
+  const firstWorkspaceTier = isFirstWorkspace ? (createTier || "free") : undefined;
 
   return (
     <div>
@@ -197,7 +225,7 @@ export default function Workspaces() {
           <span>Loading workspaces...</span>
         </div>
       ) : isFirstWorkspace ? (
-        // FIRST WORKSPACE - Simple inline creation (Free tier)
+        // FIRST WORKSPACE - Simple inline creation with tier from pricing
         <div className="flex flex-col items-center py-20 text-center max-w-md mx-auto">
           <VaultDial size={120} className="text-brass-700 opacity-60" />
           <p className="mt-5 font-display text-lg font-medium text-sand-400">
@@ -205,7 +233,6 @@ export default function Workspaces() {
           </p>
           <p className="mt-1 mb-6 max-w-sm text-sm text-sand-600">
             Create your first workspace to start sharing secrets with your team.
-            Starts on the Free tier — upgrade anytime.
           </p>
           
           <form onSubmit={handleCreate} className="w-full flex flex-col gap-4">
@@ -246,8 +273,16 @@ export default function Workspaces() {
               </div>
             </div>
 
+            {createTier && createTier !== "free" && (
+              <p className="text-xs text-center text-brass-400">
+                Creating with {createTier} tier
+              </p>
+            )}
+
             <p className="text-xs text-center text-sand-600">
-              Free tier: 1 workspace, 3 members, 2 environments/app, 50 secrets/env
+              {firstWorkspaceTier && firstWorkspaceTier !== "free"
+                ? `${firstWorkspaceTier} tier: ${getTierDescription(firstWorkspaceTier)}`
+                : "Free tier: 1 workspace, 3 members, 2 environments/app, 50 secrets/env"}
             </p>
 
             <button
@@ -255,12 +290,12 @@ export default function Workspaces() {
               disabled={isCreating}
               className="lk-btn lk-btn--primary w-full"
             >
-              {isCreating ? "Creating..." : "Create Free Workspace"}
+              {isCreating ? "Creating..." : firstWorkspaceTier && firstWorkspaceTier !== "free" ? `Create ${firstWorkspaceTier} Workspace` : "Create Free Workspace"}
             </button>
           </form>
 
           <p className="mt-4 text-xs text-sand-500">
-            Need more? <a href="/workspaces/upgrade" className="underline hover:text-brass-400">View Pro & Enterprise plans</a>
+            Need more? <a href="/pricing" className="underline hover:text-brass-400">View Pro & Enterprise plans</a>
           </p>
         </div>
       ) : (
@@ -276,7 +311,7 @@ export default function Workspaces() {
                   <p className="text-sm font-medium text-brass-300">Workspace limit reached</p>
                   <p className="text-xs text-sand-500">
                     Your {highestTier} plan allows {workspaceLimit} workspace{workspaceLimit !== 1 ? "s" : ""}.{" "}
-                    <a href="/workspaces/upgrade" className="underline hover:text-brass-400">Upgrade to create more</a>.
+                    <a href="/pricing?limit=workspaces" className="underline hover:text-brass-400">Upgrade to create more</a>.
                   </p>
                 </div>
               </div>
@@ -387,10 +422,19 @@ export default function Workspaces() {
                 </div>
               </div>
 
+              {createTier && createTier !== "free" && (
+                <p className="text-xs text-center text-brass-400">
+                  Creating with {createTier} tier
+                </p>
+              )}
+
               <div className="mt-2 flex justify-end gap-3 border-t border-brass-500/15 pt-4">
                 <button
                   type="button"
-                  onClick={() => setIsCreateOpen(false)}
+                  onClick={() => {
+                    setIsCreateOpen(false);
+                    setCreateTier(undefined);
+                  }}
                   className="lk-btn lk-btn--ghost"
                 >
                   Cancel
@@ -400,7 +444,7 @@ export default function Workspaces() {
                   disabled={isCreating}
                   className="lk-btn lk-btn--primary"
                 >
-                  {isCreating ? "Creating..." : "Create Workspace"}
+                  {isCreating ? "Creating..." : createTier && createTier !== "free" ? `Create ${createTier} Workspace` : "Create Workspace"}
                 </button>
               </div>
             </form>
@@ -409,4 +453,37 @@ export default function Workspaces() {
       )}
     </div>
   );
+}
+
+function getUserHighestTier(workspaces: Workspace[]): WorkspaceTier {
+  let highest: WorkspaceTier = "free";
+  for (const ws of workspaces) {
+    if (ws.tier === "enterprise") return "enterprise";
+    if (ws.tier === "pro" && highest === "free") highest = "pro";
+  }
+  return highest;
+}
+
+function getWorkspaceLimit(tier: WorkspaceTier): number {
+  switch (tier) {
+    case "free":
+      return 1;
+    case "pro":
+      return 5;
+    case "enterprise":
+      return 999;
+    default:
+      return 1;
+  }
+}
+
+function getTierDescription(tier: WorkspaceTier): string {
+  switch (tier) {
+    case "pro":
+      return "5 workspaces, 25 members, 5 service accounts, 10 API keys/SA, 5 envs/app, 500 secrets/env";
+    case "enterprise":
+      return "Unlimited workspaces, members, service accounts, API keys, environments, secrets";
+    default:
+      return "Free tier: 1 workspace, 3 members, 2 environments/app, 50 secrets/env";
+  }
 }
