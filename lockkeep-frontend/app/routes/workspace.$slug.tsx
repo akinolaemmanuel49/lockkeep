@@ -9,7 +9,7 @@ import {
   fetchWorkspaceTeams,
   updateWorkspace,
 } from "~/lib/api/workspaces";
-import type { Workspace, WorkspaceTeam, OrgTier } from "~/types";
+import type { Workspace, WorkspaceTeam, WorkspaceTier } from "~/types";
 import { useToast } from "~/providers/toast";
 import { useAuth } from "~/providers/auth";
 import Nameplate from "~/components/Nameplate";
@@ -30,19 +30,22 @@ const slugify = (value: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-function TierBadge({ tier }: { tier: OrgTier }) {
-  const styles: Record<OrgTier, string> = {
+function TierBadge({ tier }: { tier: WorkspaceTier }) {
+  const styles: Record<WorkspaceTier, string> = {
     free: "bg-sand-700/30 text-sand-300 border-sand-500/30",
     pro: "bg-brass-500/20 text-brass-300 border-brass-500/40",
-    enterprise: "bg-vermillion-500/20 text-vermillion-300 border-vermillion-500/40",
+    enterprise:
+      "bg-vermillion-500/20 text-vermillion-300 border-vermillion-500/40",
   };
-  const labels: Record<OrgTier, string> = {
+  const labels: Record<WorkspaceTier, string> = {
     free: "Free",
     pro: "Pro",
     enterprise: "Enterprise",
   };
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[0.625rem] font-semibold uppercase tracking-[0.14em] ${styles[tier]}`}>
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[0.625rem] font-semibold uppercase tracking-[0.14em] ${styles[tier]}`}
+    >
       {labels[tier]}
     </span>
   );
@@ -319,8 +322,8 @@ export default function WorkspaceDetail() {
           {workspace.tier === "free" && (
             <div className="mt-4 rounded-lg border border-brass-500/20 bg-brass-500/10 p-3">
               <p className="text-xs text-brass-300">
-                You're on the Free plan. Upgrade to Pro for more workspaces, team
-                members, service accounts, and environments.
+                You're on the Free plan. Upgrade to Pro for more workspaces,
+                team members, service accounts, and environments.
               </p>
               <button
                 type="button"

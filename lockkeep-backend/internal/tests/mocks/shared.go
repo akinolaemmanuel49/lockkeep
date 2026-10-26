@@ -6,7 +6,7 @@ import "go.mongodb.org/mongo-driver/v2/bson"
 const (
 	SampleObjectIDHex     = "507f1f77bcf86cd799439011"
 	SampleUserIDHex       = "507f1f77bcf86cd799439012"
-	SampleOrgIDHex        = "507f1f77bcf86cd799439013"
+	SampleWorkspaceIDHex  = "507f1f77bcf86cd799439013"
 	SampleTeamIDHex       = "507f1f77bcf86cd799439014"
 	SampleIdentityIDHex   = "507f1f77bcf86cd799439015"
 	SampleMembershipIDHex = "507f1f77bcf86cd799439016"

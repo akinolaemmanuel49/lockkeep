@@ -127,7 +127,7 @@ func main() {
 
 	// Middleware
 	authMiddleware := middleware.Auth(jwtManager)
-	requireOrgAccess := middleware.RequireOrgAccess(membershipRepo, workspaceRepo)
+	requireWorkspaceAccess := middleware.RequireWorkspaceAccess(membershipRepo, workspaceRepo)
 	machineAuth := middleware.MachineAuth(serviceAccountService)
 
 	// Router
@@ -180,7 +180,7 @@ func main() {
 		workspaces.POST("", workspaceHandler.Create)
 
 		workspace := workspaces.Group("/:workspaceSlug")
-		workspace.Use(requireOrgAccess)
+		workspace.Use(requireWorkspaceAccess)
 		{
 			workspace.GET("", workspaceHandler.Get)
 			workspace.PATCH("", workspaceHandler.Update)
@@ -223,14 +223,14 @@ func main() {
 			}
 
 			// Service accounts + environment-scoped API keys
-			accounts := workspace.Group("/service-accounts", middleware.RequirePermission(domain.PermSecretWrite))
+			serviceAccounts := workspace.Group("/service-accounts", middleware.RequirePermission(domain.PermSecretWrite))
 			{
-				accounts.GET("", serviceAccountHandler.List)
-				accounts.POST("", serviceAccountHandler.Create)
-				accounts.DELETE("/:accountID", serviceAccountHandler.Delete)
-				accounts.POST("/:accountID/api-keys", serviceAccountHandler.MintApiKey)
-				accounts.GET("/:accountID/api-keys", serviceAccountHandler.ListApiKeys)
-				accounts.DELETE("/:accountID/api-keys/:keyID", serviceAccountHandler.RevokeApiKey)
+				serviceAccounts.GET("", serviceAccountHandler.List)
+				serviceAccounts.POST("", serviceAccountHandler.Create)
+				serviceAccounts.DELETE("/:accountID", serviceAccountHandler.Delete)
+				serviceAccounts.POST("/:accountID/api-keys", serviceAccountHandler.MintApiKey)
+				serviceAccounts.GET("/:accountID/api-keys", serviceAccountHandler.ListApiKeys)
+				serviceAccounts.DELETE("/:accountID/api-keys/:keyID", serviceAccountHandler.RevokeApiKey)
 			}
 		}
 	}

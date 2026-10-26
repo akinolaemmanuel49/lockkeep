@@ -12,13 +12,13 @@ import (
 )
 
 const (
-	CtxKeyOrgID      = "workspaceID"
-	CtxKeyTeamID     = "teamID"
-	CtxKeyMembership = "membership"
+	CtxKeyWorkspaceID = "workspaceID"
+	CtxKeyTeamID      = "teamID"
+	CtxKeyMembership  = "membership"
 )
 
 // RequireOrgAccess verifies the user is a member of the requested workspace
-func RequireOrgAccess(membershipRepo ports.MembershipRepository, workspaceRepo ports.WorkspaceRepository) gin.HandlerFunc {
+func RequireWorkspaceAccess(membershipRepo ports.MembershipRepository, workspaceRepo ports.WorkspaceRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetString(CtxKeyUserID)
 		workspaceSlug := c.Param("workspaceSlug")
@@ -42,7 +42,7 @@ func RequireOrgAccess(membershipRepo ports.MembershipRepository, workspaceRepo p
 			return
 		}
 
-		c.Set(CtxKeyOrgID, workspace.ID.Hex())
+		c.Set(CtxKeyWorkspaceID, workspace.ID.Hex())
 		c.Set(CtxKeyMembership, membership)
 		c.Next()
 	}
@@ -88,7 +88,7 @@ func RequirePermission(perm domain.Permission) gin.HandlerFunc {
 			}
 		}
 
-		workspaceID := c.GetString(CtxKeyOrgID)
+		workspaceID := c.GetString(CtxKeyWorkspaceID)
 		if workspaceID == "" {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "workspace context required"})
 			return

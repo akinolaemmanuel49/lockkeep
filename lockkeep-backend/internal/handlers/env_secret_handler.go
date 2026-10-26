@@ -23,7 +23,7 @@ func NewEnvSecretHandler(applicationService ports.EnvironmentService, secretServ
 }
 
 func (h *EnvSecretHandler) resolvers(c *gin.Context) (workspaceID bson.ObjectID, envID bson.ObjectID, ok bool) {
-	orgIDHex := c.GetString(middleware.CtxKeyOrgID)
+	orgIDHex := c.GetString(middleware.CtxKeyWorkspaceID)
 	appSlug := c.Param("appSlug")
 	envSlug := c.Param("envSlug")
 

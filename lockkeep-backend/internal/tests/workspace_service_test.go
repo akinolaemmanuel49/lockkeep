@@ -33,6 +33,7 @@ func TestWorkspaceService_CreateWorkspace(t *testing.T) {
 		slug := "test-workspace"
 
 		workspaceRepo.On("FindBySlug", mock.Anything, slug).Return(nil, nil)
+		workspaceRepo.On("FindByMember", mock.Anything, userID).Return([]domain.Workspace{}, nil)
 		workspaceRepo.On("Create", mock.Anything, mock.AnythingOfType("*domain.Workspace")).Return(nil)
 		membershipRepo.On("Create", mock.Anything, mock.AnythingOfType("*domain.Membership")).Return(nil)
 
@@ -56,6 +57,7 @@ func TestWorkspaceService_CreateWorkspace(t *testing.T) {
 		existing := &domain.Workspace{ID: bson.NewObjectID(), Slug: slug}
 
 		workspaceRepo.On("FindBySlug", mock.Anything, slug).Return(existing, nil)
+		workspaceRepo.On("FindByMember", mock.Anything, userID).Return([]domain.Workspace{}, nil)
 
 		_, err := svc.CreateWorkspace(context.Background(), userID, "Test", slug)
 

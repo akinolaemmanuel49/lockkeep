@@ -26,7 +26,7 @@ type CreateTeamRequest struct {
 
 func (h *TeamHandler) Create(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 
 	objUserID, err := bson.ObjectIDFromHex(userID)
 	if err != nil {
@@ -67,7 +67,7 @@ func (h *TeamHandler) Create(c *gin.Context) {
 }
 
 func (h *TeamHandler) List(c *gin.Context) {
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 
 	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
@@ -85,7 +85,7 @@ func (h *TeamHandler) List(c *gin.Context) {
 }
 
 func (h *TeamHandler) Get(c *gin.Context) {
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 	slug := c.Param("teamSlug")
 
 	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
@@ -109,7 +109,7 @@ func (h *TeamHandler) Get(c *gin.Context) {
 
 func (h *TeamHandler) Delete(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 	teamID := c.Param("teamID")
 
 	objUserID, err := bson.ObjectIDFromHex(userID)

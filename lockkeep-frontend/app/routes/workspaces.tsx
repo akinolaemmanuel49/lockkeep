@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { requireAuth } from "~/lib/auth-guard";
 import type { Route } from "./+types/workspaces";
 import { createWorkspace, fetchWorkspaces } from "~/lib/api/workspaces";
-import type { Workspace, OrgTier } from "~/types";
+import type { Workspace, WorkspaceTier } from "~/types";
 import { useToast } from "~/providers/toast";
 import Nameplate from "~/components/Nameplate";
 import VaultDial from "~/components/VaultDial";
@@ -31,13 +31,13 @@ const slugify = (value: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-function TierBadge({ tier }: { tier: OrgTier }) {
-  const styles: Record<OrgTier, string> = {
+function TierBadge({ tier }: { tier: WorkspaceTier }) {
+  const styles: Record<WorkspaceTier, string> = {
     free: "bg-sand-700/30 text-sand-300 border-sand-500/30",
     pro: "bg-brass-500/20 text-brass-300 border-brass-500/40",
     enterprise: "bg-vermillion-500/20 text-vermillion-300 border-vermillion-500/40",
   };
-  const labels: Record<OrgTier, string> = {
+  const labels: Record<WorkspaceTier, string> = {
     free: "Free",
     pro: "Pro",
     enterprise: "Enterprise",

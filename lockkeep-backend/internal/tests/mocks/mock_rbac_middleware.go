@@ -13,13 +13,13 @@ import (
 func MockRequireOrgAccess() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Set org context
-		c.Set(middleware.CtxKeyOrgID, SampleOrgIDHex)
+		c.Set(middleware.CtxKeyWorkspaceID, SampleWorkspaceIDHex)
 
 		// Set sample membership
 		membership := &domain.Membership{
 			ID:          bson.NewObjectID(),
 			UserID:      mustObjectID(SampleObjectIDHex),
-			WorkspaceID: mustObjectID(SampleOrgIDHex),
+			WorkspaceID: mustObjectID(SampleWorkspaceIDHex),
 			RoleID:      domain.RoleWorkspaceOwner,
 			JoinedAt:    time.Now(),
 		}

@@ -30,9 +30,11 @@ func mintMachineTestKey(t *testing.T) (*services.ServiceAccountService, string, 
 	userID, workspaceID := bson.NewObjectID(), bson.NewObjectID()
 	accountID, envID := bson.NewObjectID(), bson.NewObjectID()
 
-	membershipRepo.On("FindByUserAndOrg", mock.Anything, userID, workspaceID).Return(ownerMembership(workspaceID, userID), nil)
+	membershipRepo.On("FindByUserAndWorkspace", mock.Anything, userID, workspaceID).Return(ownerMembership(workspaceID, userID), nil)
 	saRepo.On("FindByID", mock.Anything, accountID).Return(&domain.ServiceAccount{ID: accountID, WorkspaceID: workspaceID}, nil)
 	envRepo.On("FindByID", mock.Anything, envID).Return(&domain.Environment{ID: envID, WorkspaceID: workspaceID}, nil)
+	workspaceRepo.On("FindByID", mock.Anything, workspaceID).Return(&domain.Workspace{ID: workspaceID, Tier: domain.WorkspaceTierPro}, nil)
+	apiKeyRepo.On("FindByServiceAccount", mock.Anything, accountID).Return([]domain.ApiKey{}, nil)
 
 	var stored *domain.ApiKey
 	apiKeyRepo.On("Create", mock.Anything, mock.AnythingOfType("*domain.ApiKey")).Return(nil).Run(func(args mock.Arguments) {

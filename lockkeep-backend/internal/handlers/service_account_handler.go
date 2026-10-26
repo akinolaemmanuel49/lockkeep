@@ -24,7 +24,7 @@ func NewServiceAccountHandler(applicationService ports.EnvironmentService, accou
 
 func (h *ServiceAccountHandler) Create(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 
 	objUserID, err := bson.ObjectIDFromHex(userID)
 	if err != nil {
@@ -63,7 +63,7 @@ func (h *ServiceAccountHandler) Create(c *gin.Context) {
 }
 
 func (h *ServiceAccountHandler) List(c *gin.Context) {
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 
 	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
 	if err != nil {
@@ -82,7 +82,7 @@ func (h *ServiceAccountHandler) List(c *gin.Context) {
 
 func (h *ServiceAccountHandler) Delete(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 	accountID := c.Param("accountID")
 
 	objUserID, err := bson.ObjectIDFromHex(userID)
@@ -118,7 +118,7 @@ func (h *ServiceAccountHandler) Delete(c *gin.Context) {
 
 func (h *ServiceAccountHandler) MintApiKey(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 	accountID := c.Param("accountID")
 
 	objUserID, err := bson.ObjectIDFromHex(userID)
@@ -187,7 +187,7 @@ func (h *ServiceAccountHandler) MintApiKey(c *gin.Context) {
 }
 
 func (h *ServiceAccountHandler) ListApiKeys(c *gin.Context) {
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 	accountID := c.Param("accountID")
 
 	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
@@ -217,7 +217,7 @@ func (h *ServiceAccountHandler) ListApiKeys(c *gin.Context) {
 
 func (h *ServiceAccountHandler) RevokeApiKey(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 	keyID := c.Param("keyID")
 
 	objUserID, err := bson.ObjectIDFromHex(userID)

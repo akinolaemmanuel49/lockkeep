@@ -69,9 +69,11 @@ func TestEnvironmentService_CreateEnvironment_ProvisionsDEK(t *testing.T) {
 
 	userID, workspaceID, appID := bson.NewObjectID(), bson.NewObjectID(), bson.NewObjectID()
 
-	membershipRepo.On("FindByUserAndOrg", mock.Anything, userID, workspaceID).Return(ownerMembership(workspaceID, userID), nil)
+	membershipRepo.On("FindByUserAndWorkspace", mock.Anything, userID, workspaceID).Return(ownerMembership(workspaceID, userID), nil)
 	appRepo.On("FindByID", mock.Anything, appID).Return(&domain.Application{ID: appID, WorkspaceID: workspaceID}, nil)
 	envRepo.On("FindBySlug", mock.Anything, workspaceID, appID, "dev").Return(nil, nil)
+	envRepo.On("FindByApplication", mock.Anything, appID).Return([]domain.Environment{}, nil)
+	workspaceRepo.On("FindByID", mock.Anything, workspaceID).Return(&domain.Workspace{ID: workspaceID, Tier: domain.WorkspaceTierPro}, nil)
 	envRepo.On("Create", mock.Anything, mock.AnythingOfType("*domain.Environment")).Return(nil).Run(func(args mock.Arguments) {
 		env := args.Get(1).(*domain.Environment)
 		assert.Equal(t, workspaceID, env.WorkspaceID)
@@ -113,6 +115,7 @@ func newTestEnvSecretService(t *testing.T) (
 	*mocks.MockKeyManagementRepository,
 	*mocks.MockAuditRepository,
 	*mocks.MockMembershipRepository,
+	*mocks.MockWorkspaceRepository,
 	crypto.KeyProvider,
 ) {
 	t.Helper()
@@ -125,7 +128,7 @@ func newTestEnvSecretService(t *testing.T) (
 	p := newTestKeyProvider(t)
 
 	svc := services.NewEnvSecretService(secretRepo, envRepo, keyRepo, auditRepo, membershipRepo, workspaceRepo, p)
-	return svc, secretRepo, envRepo, keyRepo, auditRepo, membershipRepo, p
+	return svc, secretRepo, envRepo, keyRepo, auditRepo, membershipRepo, workspaceRepo, p
 }
 
 func seedEnvironmentDEK(t *testing.T, p crypto.KeyProvider, envID bson.ObjectID) *domain.EncryptedKey {
@@ -136,16 +139,18 @@ func seedEnvironmentDEK(t *testing.T, p crypto.KeyProvider, envID bson.ObjectID)
 }
 
 func TestEnvSecretService_Upsert_And_Get_RoundTrip(t *testing.T) {
-	svc, secretRepo, envRepo, keyRepo, auditRepo, membershipRepo, p := newTestEnvSecretService(t)
+	svc, secretRepo, envRepo, keyRepo, auditRepo, membershipRepo, workspaceRepo, p := newTestEnvSecretService(t)
 
 	userID, workspaceID := bson.NewObjectID(), bson.NewObjectID()
 	envID := bson.NewObjectID()
 	wrapped := seedEnvironmentDEK(t, p, envID)
 
-	membershipRepo.On("FindByUserAndOrg", mock.Anything, userID, workspaceID).Return(ownerMembership(workspaceID, userID), nil)
+	membershipRepo.On("FindByUserAndWorkspace", mock.Anything, userID, workspaceID).Return(ownerMembership(workspaceID, userID), nil)
 	envRepo.On("FindByID", mock.Anything, envID).Return(&domain.Environment{ID: envID, WorkspaceID: workspaceID}, nil)
 	keyRepo.On("FindByScope", mock.Anything, crypto.ScopeEnvironment, envID).Return(wrapped, nil)
 	auditRepo.On("Log", mock.Anything, mock.AnythingOfType("*domain.AuditEvent")).Return(nil)
+	workspaceRepo.On("FindByID", mock.Anything, workspaceID).Return(&domain.Workspace{ID: workspaceID, Tier: domain.WorkspaceTierPro}, nil)
+	secretRepo.On("FindByEnvironmentAll", mock.Anything, envID).Return([]domain.EnvSecret{}, nil)
 
 	secretRepo.On("FindByKey", mock.Anything, envID, "DATABASE_URL").Return(nil, nil).Once()
 	var saved *domain.EnvSecret
@@ -186,16 +191,17 @@ func TestEnvSecretService_Upsert_And_Get_RoundTrip(t *testing.T) {
 }
 
 func TestEnvSecretService_Upsert_BumpsVersion(t *testing.T) {
-	svc, secretRepo, envRepo, keyRepo, auditRepo, membershipRepo, p := newTestEnvSecretService(t)
+	svc, secretRepo, envRepo, keyRepo, auditRepo, membershipRepo, workspaceRepo, p := newTestEnvSecretService(t)
 
 	userID, workspaceID := bson.NewObjectID(), bson.NewObjectID()
 	envID := bson.NewObjectID()
 	wrapped := seedEnvironmentDEK(t, p, envID)
 
-	membershipRepo.On("FindByUserAndOrg", mock.Anything, userID, workspaceID).Return(ownerMembership(workspaceID, userID), nil)
+	membershipRepo.On("FindByUserAndWorkspace", mock.Anything, userID, workspaceID).Return(ownerMembership(workspaceID, userID), nil)
 	envRepo.On("FindByID", mock.Anything, envID).Return(&domain.Environment{ID: envID, WorkspaceID: workspaceID}, nil)
 	keyRepo.On("FindByScope", mock.Anything, crypto.ScopeEnvironment, envID).Return(wrapped, nil)
 	auditRepo.On("Log", mock.Anything, mock.AnythingOfType("*domain.AuditEvent")).Return(nil)
+	workspaceRepo.On("FindByID", mock.Anything, workspaceID).Return(&domain.Workspace{ID: workspaceID, Tier: domain.WorkspaceTierPro}, nil)
 
 	existing := &domain.EnvSecret{
 		ID:            bson.NewObjectID(),
@@ -232,7 +238,7 @@ func TestEnvSecretService_Upsert_BumpsVersion(t *testing.T) {
 // ─── Export envelope (machine path + client-side decrypt proof) ───
 
 func TestEnvSecretService_ExportEnvelope_ClientRoundTrip(t *testing.T) {
-	svc, secretRepo, envRepo, keyRepo, auditRepo, _, p := newTestEnvSecretService(t)
+	svc, secretRepo, envRepo, keyRepo, auditRepo, _, _, p := newTestEnvSecretService(t)
 
 	workspaceID := bson.NewObjectID()
 	envID := bson.NewObjectID()
@@ -256,7 +262,7 @@ func TestEnvSecretService_ExportEnvelope_ClientRoundTrip(t *testing.T) {
 
 	envRepo.On("FindByID", mock.Anything, envID).Return(&domain.Environment{ID: envID, WorkspaceID: workspaceID}, nil)
 	keyRepo.On("FindByScope", mock.Anything, crypto.ScopeEnvironment, envID).Return(wrapped, nil)
-	secretRepo.On("FindByEnvironment", mock.Anything, envID).Return(secrets, nil)
+	secretRepo.On("FindByEnvironmentAll", mock.Anything, envID).Return(secrets, nil)
 	auditRepo.On("Log", mock.Anything, mock.AnythingOfType("*domain.AuditEvent")).Return(nil)
 
 	bearerSecret := []byte("lk_live_0123456789abcdef0123456789abcdef0123456789abcdef")
@@ -303,9 +309,11 @@ func TestServiceAccountService_MintAndVerify(t *testing.T) {
 	accountID, envID := bson.NewObjectID(), bson.NewObjectID()
 	env := &domain.Environment{ID: envID, WorkspaceID: workspaceID}
 
-	membershipRepo.On("FindByUserAndOrg", mock.Anything, userID, workspaceID).Return(ownerMembership(workspaceID, userID), nil)
+	membershipRepo.On("FindByUserAndWorkspace", mock.Anything, userID, workspaceID).Return(ownerMembership(workspaceID, userID), nil)
 	saRepo.On("FindByID", mock.Anything, accountID).Return(&domain.ServiceAccount{ID: accountID, WorkspaceID: workspaceID}, nil)
 	envRepo.On("FindByID", mock.Anything, envID).Return(env, nil)
+	workspaceRepo.On("FindByID", mock.Anything, workspaceID).Return(&domain.Workspace{ID: workspaceID, Tier: domain.WorkspaceTierPro}, nil)
+	apiKeyRepo.On("FindByServiceAccount", mock.Anything, accountID).Return([]domain.ApiKey{}, nil)
 
 	var stored *domain.ApiKey
 	apiKeyRepo.On("Create", mock.Anything, mock.AnythingOfType("*domain.ApiKey")).Return(nil).Run(func(args mock.Arguments) {
@@ -349,3 +357,4 @@ func TestServiceAccountService_MintAndVerify(t *testing.T) {
 }
 
 const apiKeyPrefix = "lk_live_"
+

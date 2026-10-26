@@ -22,7 +22,7 @@ func NewEnvironmentHandler(applicationService ports.EnvironmentService) *Environ
 
 func (h *EnvironmentHandler) Create(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 	appSlug := c.Param("appSlug")
 
 	objUserID, err := bson.ObjectIDFromHex(userID)
@@ -72,7 +72,7 @@ func (h *EnvironmentHandler) Create(c *gin.Context) {
 }
 
 func (h *EnvironmentHandler) List(c *gin.Context) {
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 	appSlug := c.Param("appSlug")
 
 	objOrgID, err := bson.ObjectIDFromHex(workspaceID)
@@ -97,7 +97,7 @@ func (h *EnvironmentHandler) List(c *gin.Context) {
 }
 
 func (h *EnvironmentHandler) Get(c *gin.Context) {
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 	appSlug := c.Param("appSlug")
 	envSlug := c.Param("envSlug")
 
@@ -128,7 +128,7 @@ func (h *EnvironmentHandler) Get(c *gin.Context) {
 
 func (h *EnvironmentHandler) Update(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 	appSlug := c.Param("appSlug")
 	envSlug := c.Param("envSlug")
 
@@ -184,7 +184,7 @@ func (h *EnvironmentHandler) Update(c *gin.Context) {
 
 func (h *EnvironmentHandler) Delete(c *gin.Context) {
 	userID := c.GetString(middleware.CtxKeyUserID)
-	workspaceID := c.GetString(middleware.CtxKeyOrgID)
+	workspaceID := c.GetString(middleware.CtxKeyWorkspaceID)
 	appSlug := c.Param("appSlug")
 	envSlug := c.Param("envSlug")
 

@@ -29,7 +29,7 @@ func setupRequirePermissionRouter(
 	}
 
 	setContext := func(c *gin.Context) {
-		c.Set(middleware.CtxKeyOrgID, mocks.SampleOrgIDHex)
+		c.Set(middleware.CtxKeyWorkspaceID, mocks.SampleWorkspaceIDHex)
 		if teamID != "" {
 			c.Set(middleware.CtxKeyTeamID, teamID)
 		}
@@ -52,7 +52,7 @@ func setupRequirePermissionRouter(
 func membershipWithRole(roleID domain.RoleID) *domain.Membership {
 	return &domain.Membership{
 		UserID:      mocks.MustObjectID(mocks.SampleUserIDHex),
-		WorkspaceID: mocks.MustObjectID(mocks.SampleOrgIDHex),
+		WorkspaceID: mocks.MustObjectID(mocks.SampleWorkspaceIDHex),
 		RoleID:      roleID,
 	}
 }
@@ -136,7 +136,7 @@ func TestRequirePermission_FallsBackToClaimsWithoutMembership(t *testing.T) {
 	t.Run("allowed by claim", func(t *testing.T) {
 		claims := emptyClaims()
 		claims.Workspaces = []jwtpkg.WorkspaceClaim{
-			{WorkspaceID: mocks.SampleOrgIDHex, Role: string(domain.RoleWorkspaceAdmin)},
+			{WorkspaceID: mocks.SampleWorkspaceIDHex, Role: string(domain.RoleWorkspaceAdmin)},
 		}
 		router := setupRequirePermissionRouter(claims, nil, "", domain.PermWorkspaceManage)
 

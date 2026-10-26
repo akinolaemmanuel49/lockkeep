@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/domain"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/handlers"
@@ -19,7 +20,7 @@ import (
 
 // baselineOrg is the constant workspace available to all team tests
 var baselineOrg = &domain.Workspace{
-	ID:   mocks.MustObjectID(mocks.SampleOrgIDHex),
+	ID:   mocks.MustObjectID(mocks.SampleWorkspaceIDHex),
 	Name: "Acme Corp",
 	Slug: "acme-corp",
 }
@@ -31,9 +32,18 @@ func setupTeamRouter(mockService *mocks.MockTeamService) *gin.Engine {
 	h := handlers.NewTeamHandler(mockService)
 
 	orgAccess := func(c *gin.Context) {
-		c.Set(middleware.CtxKeyOrgID, mocks.SampleOrgIDHex)
+		c.Set(middleware.CtxKeyWorkspaceID, mocks.SampleWorkspaceIDHex)
 		c.Set(middleware.CtxKeyUserID, mocks.SampleUserIDHex)
 		c.Set("workspace", baselineOrg)
+		// Set membership for RequirePermission middleware
+		membership := &domain.Membership{
+			ID:          mocks.MustObjectID(mocks.SampleObjectIDHex),
+			UserID:      mocks.MustObjectID(mocks.SampleUserIDHex),
+			WorkspaceID: mocks.MustObjectID(mocks.SampleWorkspaceIDHex),
+			RoleID:      domain.RoleWorkspaceOwner,
+			JoinedAt:    time.Now(),
+		}
+		c.Set(middleware.CtxKeyMembership, membership)
 		c.Next()
 	}
 

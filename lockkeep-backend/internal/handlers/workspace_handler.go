@@ -13,11 +13,11 @@ import (
 )
 
 type WorkspaceHandler struct {
-	orgService ports.WorkspaceService
+	workspaceService ports.WorkspaceService
 }
 
-func NewWorkspaceHandler(orgService ports.WorkspaceService) *WorkspaceHandler {
-	return &WorkspaceHandler{orgService: orgService}
+func NewWorkspaceHandler(workspaceService ports.WorkspaceService) *WorkspaceHandler {
+	return &WorkspaceHandler{workspaceService: workspaceService}
 }
 
 type CreateWorkspaceRequest struct {
@@ -40,7 +40,7 @@ func (h *WorkspaceHandler) Create(c *gin.Context) {
 		return
 	}
 
-	workspace, err := h.orgService.CreateWorkspace(c.Request.Context(), objID, req.Name, req.Slug)
+	workspace, err := h.workspaceService.CreateWorkspace(c.Request.Context(), objID, req.Name, req.Slug)
 	if err != nil {
 		if errors.Is(err, services.ErrWorkspaceSlugTaken) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
@@ -69,7 +69,7 @@ func (h *WorkspaceHandler) List(c *gin.Context) {
 		return
 	}
 
-	workspaces, err := h.orgService.ListWorkspacesByUser(c.Request.Context(), objID)
+	workspaces, err := h.workspaceService.ListWorkspacesByUser(c.Request.Context(), objID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -81,7 +81,7 @@ func (h *WorkspaceHandler) List(c *gin.Context) {
 func (h *WorkspaceHandler) Get(c *gin.Context) {
 	slug := c.Param("workspaceSlug")
 
-	workspace, err := h.orgService.GetWorkspaceBySlug(c.Request.Context(), slug)
+	workspace, err := h.workspaceService.GetWorkspaceBySlug(c.Request.Context(), slug)
 	if err != nil {
 		if errors.Is(err, services.ErrWorkspaceNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -110,7 +110,7 @@ func (h *WorkspaceHandler) Update(c *gin.Context) {
 		return
 	}
 
-	workspace, err := h.orgService.GetWorkspaceBySlug(c.Request.Context(), slug)
+	workspace, err := h.workspaceService.GetWorkspaceBySlug(c.Request.Context(), slug)
 	if err != nil {
 		if errors.Is(err, services.ErrWorkspaceNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -120,7 +120,7 @@ func (h *WorkspaceHandler) Update(c *gin.Context) {
 		return
 	}
 
-	updated, err := h.orgService.UpdateWorkspace(c.Request.Context(), objID, workspace.ID, req)
+	updated, err := h.workspaceService.UpdateWorkspace(c.Request.Context(), objID, workspace.ID, req)
 	if err != nil {
 		switch {
 		case errors.Is(err, services.ErrWorkspaceNotFound):
@@ -154,7 +154,7 @@ func (h *WorkspaceHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	workspace, err := h.orgService.GetWorkspaceBySlug(c.Request.Context(), slug)
+	workspace, err := h.workspaceService.GetWorkspaceBySlug(c.Request.Context(), slug)
 	if err != nil {
 		if errors.Is(err, services.ErrWorkspaceNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -164,7 +164,7 @@ func (h *WorkspaceHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	if err := h.orgService.DeleteWorkspaces(c.Request.Context(), objID, []bson.ObjectID{workspace.ID}); err != nil {
+	if err := h.workspaceService.DeleteWorkspaces(c.Request.Context(), objID, []bson.ObjectID{workspace.ID}); err != nil {
 		switch {
 		case errors.Is(err, services.ErrWorkspaceNotFound):
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
