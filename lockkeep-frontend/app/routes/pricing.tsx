@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { requireAuth } from "~/lib/auth-guard";
 import type { Route } from "./+types/pricing";
-import type { WorkspaceTier } from "~/types";
+import type { Workspace, WorkspaceTier } from "~/types";
 import { useToast } from "~/providers/toast";
 import Nameplate from "~/components/Nameplate";
 import { fetchWorkspaces } from "~/lib/api/workspaces";
@@ -119,8 +119,13 @@ const limitLabels: Record<string, string> = {
   auditRetention: "Audit Log Retention",
 };
 
-function getPriceForTier(tier: WorkspaceTier, billingCycle: "monthly" | "yearly"): number {
-  return billingCycle === "monthly" ? tierInfo[tier].monthlyPrice : tierInfo[tier].yearlyPrice;
+function getPriceForTier(
+  tier: WorkspaceTier,
+  billingCycle: "monthly" | "yearly",
+): number {
+  return billingCycle === "monthly"
+    ? tierInfo[tier].monthlyPrice
+    : tierInfo[tier].yearlyPrice;
 }
 
 function getSuggestedTier(limitHit: string | null): WorkspaceTier {
@@ -141,7 +146,9 @@ export default function Pricing() {
   const { addToast } = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
+  const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">(
+    "monthly",
+  );
   const [selectedTier, setSelectedTier] = useState<WorkspaceTier>("free");
   const [currentWorkspaces, setCurrentWorkspaces] = useState<Workspace[]>([]);
   const [limitHit, setLimitHit] = useState<string | null>(null);
@@ -150,7 +157,10 @@ export default function Pricing() {
   // Parse URL params on mount
   useEffect(() => {
     const tierParam = searchParams.get("tier") as WorkspaceTier | null;
-    const billingParam = searchParams.get("billing") as "monthly" | "yearly" | null;
+    const billingParam = searchParams.get("billing") as
+      | "monthly"
+      | "yearly"
+      | null;
     const limitParam = searchParams.get("limit");
     const redirectParam = searchParams.get("redirect");
 
@@ -176,13 +186,13 @@ export default function Pricing() {
   const handleProceedToCreate = () => {
     if (isRedirecting) return;
     setIsRedirecting(true);
-    
+
     const tier = selectedTier === "free" ? undefined : selectedTier;
     const params = new URLSearchParams();
     if (tier) params.set("tier", tier);
     params.set("billing", billingCycle);
     params.set("redirect", "create");
-    
+
     navigate(`/workspaces?${params.toString()}`);
   };
 
@@ -203,12 +213,12 @@ export default function Pricing() {
   };
 
   const tiers: WorkspaceTier[] = ["free", "pro", "enterprise"];
-  const isCurrentTierFree = currentWorkspaces.length > 0 && currentWorkspaces[0].tier === "free";
+  const isCurrentTierFree =
+    currentWorkspaces.length > 0 && currentWorkspaces[0].tier === "free";
 
   return (
     <div className="min-h-screen bg-coal-950 py-16 md:py-24 px-4">
       <div className="max-w-6xl mx-auto">
-
         {/* Context Header */}
         <div className="mb-12 text-center">
           <Nameplate>Simple, Transparent Pricing</Nameplate>
@@ -218,33 +228,56 @@ export default function Pricing() {
           <p className="mt-4 text-lg text-sand-400 max-w-2xl mx-auto">
             {limitHit && (
               <>
-                You hit the <strong className="text-brass-400">{limitLabels[limitHit] || limitHit}</strong> limit on the Free tier.{" "}
-                Upgrade to unlock more.
+                You hit the{" "}
+                <strong className="text-brass-400">
+                  {limitLabels[limitHit] || limitHit}
+                </strong>{" "}
+                limit on the Free tier. Upgrade to unlock more.
               </>
             )}
             {!limitHit && currentWorkspaces.length === 0 && (
-              <>All plans include unlimited personal vaults. Workspace features scale with your team.</>
+              <>
+                All plans include unlimited personal vaults. Workspace features
+                scale with your team.
+              </>
             )}
             {!limitHit && currentWorkspaces.length > 0 && (
-              <>Your current plan: <strong className="text-brass-400 capitalize">{currentWorkspaces[0]?.tier || "free"}</strong>. Select a plan to upgrade or create a new workspace.</>
+              <>
+                Your current plan:{" "}
+                <strong className="text-brass-400 capitalize">
+                  {currentWorkspaces[0]?.tier || "free"}
+                </strong>
+                . Select a plan to upgrade or create a new workspace.
+              </>
             )}
           </p>
 
           {/* Limit hit indicator */}
           {limitHit && (
             <div className="mt-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-brass-500/20 border border-brass-500/30 text-sm">
-              <svg className="h-4 w-4 text-brass-400" viewBox="0 0 20 20" fill="currentColor">
-                <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
+              <svg
+                className="h-4 w-4 text-brass-400"
+                viewBox="0 0 20 20"
+                fill="currentColor"
+              >
+                <path
+                  fillRule="evenodd"
+                  d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z"
+                  clipRule="evenodd"
+                />
               </svg>
               <span className="text-brass-300">
-                Free tier limit reached: <strong>{limitLabels[limitHit] || limitHit}</strong>
+                Free tier limit reached:{" "}
+                <strong>{limitLabels[limitHit] || limitHit}</strong>
               </span>
             </div>
           )}
 
           {/* Billing toggle */}
           <div className="mt-8 flex items-center justify-center gap-4">
-            <span className={`text-sm font-medium ${billingCycle === "monthly" ? "text-ivory" : "text-sand-500"}`}>
+            <span
+              className={`text-sm font-medium ${billingCycle === "monthly" ? "text-ivory" : "text-sand-500"}`}
+            >
               Monthly
             </span>
             <button
@@ -261,7 +294,9 @@ export default function Pricing() {
                 }`}
               />
             </button>
-            <span className={`text-sm font-medium ${billingCycle === "yearly" ? "text-ivory" : "text-sand-500"}`}>
+            <span
+              className={`text-sm font-medium ${billingCycle === "yearly" ? "text-ivory" : "text-sand-500"}`}
+            >
               Yearly
               {billingCycle === "yearly" && (
                 <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-brass-500/20 px-2 py-0.5 text-[0.625rem] font-semibold text-brass-300">
@@ -279,7 +314,9 @@ export default function Pricing() {
             const isSelected = selectedTier === tier;
             const tierPrice = getPriceForTier(tier, billingCycle);
             const yearlyPrice = info.yearlyPrice;
-            const isCurrentTier = currentWorkspaces.length > 0 && currentWorkspaces[0].tier === tier;
+            const isCurrentTier =
+              currentWorkspaces.length > 0 &&
+              currentWorkspaces[0].tier === tier;
 
             return (
               <article
@@ -288,8 +325,8 @@ export default function Pricing() {
                   isSelected
                     ? "border-brass-400/50 ring-2 ring-brass-400/30 scale-[1.02] z-10"
                     : isCurrentTier
-                    ? "border-patina-400/30 bg-patina-500/5"
-                    : "border-brass-500/10"
+                      ? "border-patina-400/30 bg-patina-500/5"
+                      : "border-brass-500/10"
                 }`}
                 onClick={() => handleTierSelect(tier)}
               >
@@ -313,21 +350,29 @@ export default function Pricing() {
 
                 {/* Tier header */}
                 <div className="mb-6">
-                  <h3 className="font-display text-2xl font-medium text-ivory">{info.label}</h3>
-                  <p className="mt-1 text-sm text-sand-500">{info.description}</p>
+                  <h3 className="font-display text-2xl font-medium text-ivory">
+                    {info.label}
+                  </h3>
+                  <p className="mt-1 text-sm text-sand-500">
+                    {info.description}
+                  </p>
 
                   <div className="mt-4 flex items-baseline gap-2">
                     <span className="font-display text-4xl font-semibold text-ivory">
                       ${tierPrice}
                     </span>
-                    <span className="text-sand-500">/month</span>
+                    <span className="text-sand-500">
+                      {billingCycle === "monthly" ? "/month" : "/year"}
+                    </span>
                     {billingCycle === "yearly" && tierPrice > 0 && (
                       <span className="ml-2 text-sm text-patina-400">
                         (billed ${yearlyPrice}/year)
                       </span>
                     )}
                     {isCurrentTier && tierPrice === 0 && (
-                      <span className="ml-2 text-sm text-patina-400">Current</span>
+                      <span className="ml-2 text-sm text-patina-400">
+                        Current
+                      </span>
                     )}
                   </div>
                 </div>
@@ -335,13 +380,20 @@ export default function Pricing() {
                 {/* Feature list */}
                 <ul className="space-y-3 mb-6">
                   {info.features.map((feature, i) => (
-                    <li key={i} className="flex items-start gap-3 text-sm text-sand-300">
+                    <li
+                      key={i}
+                      className="flex items-start gap-3 text-sm text-sand-300"
+                    >
                       <svg
                         className="mt-0.5 h-5 w-5 shrink-0 text-patina-400"
                         viewBox="0 0 20 20"
                         fill="currentColor"
                       >
-                        <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                        <path
+                          fillRule="evenodd"
+                          d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+                          clipRule="evenodd"
+                        />
                       </svg>
                       {feature}
                     </li>
@@ -358,12 +410,16 @@ export default function Pricing() {
                     isSelected
                       ? "bg-brass-500 text-coal-950 hover:bg-brass-400"
                       : isCurrentTier
-                      ? "bg-patina-500/20 text-patina-300 border border-patina-400/30 hover:bg-patina-500/30"
-                      : "bg-sand-800 text-ivory hover:bg-sand-700 border border-brass-500/20"
+                        ? "bg-patina-500/20 text-patina-300 border border-patina-400/30 hover:bg-patina-500/30"
+                        : "bg-sand-800 text-ivory hover:bg-sand-700 border border-brass-500/20"
                   }`}
                   disabled={isCurrentTier && tierPrice === 0}
                 >
-                  {isSelected ? "Selected" : isCurrentTier && tierPrice === 0 ? "Current Plan" : "Choose this plan"}
+                  {isSelected
+                    ? "Selected"
+                    : isCurrentTier && tierPrice === 0
+                      ? "Current Plan"
+                      : "Choose this plan"}
                 </button>
 
                 {/* Limits summary */}
@@ -374,7 +430,9 @@ export default function Pricing() {
                   <dl className="mt-3 space-y-2 text-xs text-sand-500">
                     {Object.entries(info.limits).map(([key, value]) => (
                       <div key={key} className="flex justify-between">
-                        <span className="capitalize">{limitLabels[key] || key.replace(/([A-Z])/g, " $1")}</span>
+                        <span className="capitalize">
+                          {limitLabels[key] || key.replace(/([A-Z])/g, " $1")}
+                        </span>
                         <span className="font-mono text-sand-300">{value}</span>
                       </div>
                     ))}
@@ -398,8 +456,11 @@ export default function Pricing() {
           ) : selectedTier === "free" && limitHit ? (
             <div className="space-y-3">
               <p className="text-sand-400">
-                The Free tier doesn't include <strong className="text-brass-400">{limitLabels[limitHit] || limitHit}</strong>.
-                Please select Pro or Enterprise to continue.
+                The Free tier doesn't include{" "}
+                <strong className="text-brass-400">
+                  {limitLabels[limitHit] || limitHit}
+                </strong>
+                . Please select Pro or Enterprise to continue.
               </p>
             </div>
           ) : (
@@ -415,18 +476,22 @@ export default function Pricing() {
           )}
 
           <p className="mt-4 text-xs text-center text-sand-600">
-            After selecting a plan, you'll create your workspace with the chosen tier.
+            After selecting a plan, you'll create your workspace with the chosen
+            tier.
           </p>
         </div>
 
         {/* Footer note */}
         <p className="mt-8 text-center text-xs text-sand-600">
           All prices in USD. No setup fees. Cancel anytime.{" "}
-          <a href="#" className="underline hover:text-brass-400">Terms of Service</a>{" "}
+          <a href="#" className="underline hover:text-brass-400">
+            Terms of Service
+          </a>{" "}
           ·{" "}
-          <a href="#" className="underline hover:text-brass-400">Privacy Policy</a>
+          <a href="#" className="underline hover:text-brass-400">
+            Privacy Policy
+          </a>
         </p>
-
       </div>
     </div>
   );

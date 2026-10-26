@@ -13,8 +13,8 @@ export default [
   route("dashboard", "routes/dashboard.tsx"),
   route("settings", "routes/settings.tsx"),
   route("callback", "routes/callback.tsx"),
+  route("pricing", "routes/pricing.tsx"),
   route("workspaces", "routes/workspaces.tsx"),
-  route("workspaces/pricing", "routes/workspaces.upgrade.tsx"),
   route("workspaces/:slug", "routes/workspace.$slug.tsx"),
   route(
     "workspaces/:slug/applications/:appSlug",
