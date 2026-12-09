@@ -25,7 +25,13 @@ type Config struct {
 func Load() *Config {
 	return &Config{
 		Port:              getEnv("PORT", "8000"),
-		AllowedOrigins:    getEnvSlice("ALLOWED_ORIGINS", []string{"http://lockkeep.localhost"}),
+		AllowedOrigins: getEnvSlice("ALLOWED_ORIGINS", []string{
+			"http://lockkeep.localhost",
+			"http://localhost:5173",
+			"http://localhost:5174",
+			"chrome-extension://*",
+			"moz-extension://*",
+		}),
 		MongoURI:          getEnv("MONGODB_URI", "mongodb://localhost:27017/lockkeep"),
 		JWTSecret:         []byte(getEnv("JWT_SECRET", "change-me-in-production-min-32-characters-long")),
 		JWTRefreshSecret:  []byte(getEnv("JWT_REFRESH_SECRET", "different-change-me-in-production")),

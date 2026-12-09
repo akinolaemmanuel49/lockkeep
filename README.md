@@ -6,6 +6,12 @@ LockKeep is a self-hosted, zero-knowledge secrets manager built with security-fi
 
 > **Monorepo layout** — this repository contains both the backend (`lockkeep-backend/`, Go + Gin) and the frontend (`lockkeep-frontend/`, React Router + Vite), with their full commit histories merged in. There are no git submodules.
 
+> **v3 redesign (in progress)** — the next product split lives alongside the
+> legacy app: a browser-extension-first **Personal** vault and a
+> HashiCorp-KV-style **Organizations** vault, backed by two independent
+> services. See [REDESIGN-V3.md](./REDESIGN-V3.md) for the schema, API,
+> migration and local setup.
+
 ---
 
 ## Features

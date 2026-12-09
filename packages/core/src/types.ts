@@ -1,0 +1,257 @@
+// ─── Accounts & profiles ───────────────────────────────────────────────────
+
+export type AccountStatus = "active" | "suspended";
+
+export interface Account {
+  id: string;
+  email: string;
+  emailVerified: boolean;
+  status: AccountStatus;
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt?: string;
+}
+
+export interface Profile {
+  id: string;
+  accountId: string;
+  displayName: string;
+  avatarUrl?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ─── Personal vault ────────────────────────────────────────────────────────
+
+export type KDFAlgorithm = "argon2id" | "scrypt";
+
+export interface KDFParams {
+  algorithm: KDFAlgorithm;
+  salt: string;
+  memory: number;
+  iterations: number;
+  parallelism: number;
+}
+
+export interface VaultSummary {
+  version: number;
+  kdf: KDFParams;
+  hasVault: boolean;
+}
+
+export interface MeResult {
+  account: Account;
+  profile: Profile;
+  vault: VaultSummary;
+}
+
+export interface AuthResult {
+  account: Account;
+  profile: Profile;
+  access_token: string;
+  refresh_token: string;
+}
+
+export interface Secret {
+  ciphertext: string;
+  iv: string;
+  tag: string;
+  version?: number;
+}
+
+export type VaultItemType =
+  | "login"
+  | "payment_card"
+  | "secure_note"
+  | "identity"
+  | "api_key"
+  | "ssh_key";
+
+export interface VaultItem {
+  id: string;
+  profileId: string;
+  type: VaultItemType;
+  name: string;
+  metadata?: Record<string, unknown>;
+  secret: Secret;
+  favorite: boolean;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VaultItemInput {
+  type: VaultItemType;
+  name: string;
+  metadata?: Record<string, unknown>;
+  secret: Secret;
+  favorite?: boolean;
+  archived?: boolean;
+}
+
+// Decrypted payloads, keyed by item type. These never leave the client in
+// plaintext: the whole object is AES-GCM sealed before it hits the API.
+export interface LoginFields {
+  username: string;
+  password: string;
+  url?: string;
+  totp?: string;
+  notes?: string;
+}
+
+export interface CardFields {
+  cardholder: string;
+  number: string;
+  expiry: string;
+  cvc: string;
+  notes?: string;
+}
+
+export interface NoteFields {
+  body: string;
+}
+
+export interface IdentityFields {
+  firstName: string;
+  lastName: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  notes?: string;
+}
+
+export interface ApiKeyFields {
+  key: string;
+  service?: string;
+  notes?: string;
+}
+
+export interface SSHKeyFields {
+  privateKey: string;
+  publicKey?: string;
+  passphrase?: string;
+}
+
+export type ItemFields =
+  | LoginFields
+  | CardFields
+  | NoteFields
+  | IdentityFields
+  | ApiKeyFields
+  | SSHKeyFields;
+
+export interface DecryptedItem extends Omit<VaultItem, "secret"> {
+  fields: ItemFields;
+}
+
+// ─── Organizations (shared vault) ──────────────────────────────────────────
+
+export type OrgRole = "owner" | "admin" | "developer" | "readonly";
+export type Tier = "free" | "pro" | "enterprise";
+
+export interface Organization {
+  id: string;
+  name: string;
+  slug: string;
+  createdByProfileId: string;
+  tier: Tier;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrgSummary {
+  organization: Organization;
+  role: OrgRole;
+}
+
+export interface Member {
+  profileId: string;
+  displayName: string;
+  avatarUrl?: string;
+  email: string;
+  role: OrgRole;
+  joinedAt: string;
+}
+
+export interface Project {
+  id: string;
+  organizationId: string;
+  name: string;
+  slug: string;
+  description?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SecretPath {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  path: string;
+  currentVersion: number;
+  latestVersion: number;
+  metadata?: Record<string, unknown>;
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SecretView {
+  id: string;
+  path: string;
+  version: number;
+  currentVersion: number;
+  latestVersion: number;
+  data: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SecretVersionInfo {
+  version: number;
+  createdAt: string;
+  destroyed: boolean;
+}
+
+export interface AuditEvent {
+  id: string;
+  organizationId?: string;
+  actorProfileId?: string;
+  action: string;
+  resourceType: string;
+  resourceId?: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+}
+
+// ─── Role helpers ──────────────────────────────────────────────────────────
+
+const roleRank: Record<OrgRole, number> = {
+  readonly: 0,
+  developer: 1,
+  admin: 2,
+  owner: 3,
+};
+
+export function roleAtLeast(role: OrgRole, required: OrgRole): boolean {
+  return roleRank[role] >= roleRank[required];
+}
+
+export function canWriteSecrets(role: OrgRole): boolean {
+  return roleAtLeast(role, "developer");
+}
+
+export function canManageMembers(role: OrgRole): boolean {
+  return roleAtLeast(role, "admin");
+}
+
+export function canManageOrg(role: OrgRole): boolean {
+  return roleAtLeast(role, "admin");
+}
+
+export function canDeleteOrg(role: OrgRole): boolean {
+  return role === "owner";
+}

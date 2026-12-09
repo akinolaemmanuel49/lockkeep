@@ -1,0 +1,83 @@
+html,
+body {
+  width: 380px;
+  min-height: 220px;
+  margin: 0;
+}
+
+body {
+  overflow-x: hidden;
+}
+
+#root {
+  min-height: 100%;
+}
+
+.popup-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 220px;
+  max-height: 560px;
+}
+
+.popup-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.popup-body {
+  padding: 14px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.popup-foot {
+  border-top: 1px solid var(--border);
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-2);
+}
+
+.popup-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: var(--radius-sm, 8px);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+.popup-item:hover {
+  background: var(--surface-2);
+}
+.popup-item .host {
+  font-size: 11px;
+  color: var(--text-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.popup-item .name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.popup-capture {
+  border: 1px solid var(--accent-weak);
+  background: var(--accent-weak);
+  border-radius: var(--radius);
+  padding: 9px 10px;
+  margin-bottom: 10px;
+}

@@ -4,3 +4,15 @@
 **/*.tfstate.*
 /.terraform/
 **/*.tfplan
+
+# JavaScript workspaces
+node_modules/
+**/dist/
+**/.output/
+**/.wxt/
+**/*.tsbuildinfo
+
+# Go build artifacts
+/lockkeep-backend/personal-api
+/lockkeep-backend/org-api
+/lockkeep-backend/migrate-v3
