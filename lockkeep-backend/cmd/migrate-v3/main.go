@@ -400,7 +400,7 @@ func (m *migrator) migrateOrganizations() error {
 		role := legacyRole(str(membership, "role_id"))
 		if teamRoles, ok := arr(membership, "team_roles"); ok {
 			for _, raw := range teamRoles {
-				teamRole, ok := raw.(bson.M)
+				teamRole, ok := asDoc(raw)
 				if !ok {
 					continue
 				}
@@ -823,13 +823,31 @@ func oid(doc bson.M, key string) (bson.ObjectID, bool) {
 	return bson.ObjectID{}, false
 }
 
+// asDoc normalizes the embedded document shapes the driver can return. The v2
+// driver decodes nested documents as bson.D even when the parent is bson.M, so
+// the migration must accept both representations.
+func asDoc(value any) (bson.M, bool) {
+	switch v := value.(type) {
+	case bson.M:
+		return v, true
+	case bson.D:
+		out := make(bson.M, len(v))
+		for _, e := range v {
+			out[e.Key] = e.Value
+		}
+		return out, true
+	case map[string]any:
+		return bson.M(v), true
+	}
+	return nil, false
+}
+
 func doc(doc bson.M, key string) (bson.M, bool) {
 	value, ok := doc[key]
 	if !ok {
 		return nil, false
 	}
-	nested, ok := value.(bson.M)
-	return nested, ok
+	return asDoc(value)
 }
 
 func arr(doc bson.M, key string) (bson.A, bool) {
@@ -837,8 +855,13 @@ func arr(doc bson.M, key string) (bson.A, bool) {
 	if !ok {
 		return nil, false
 	}
-	nested, ok := value.(bson.A)
-	return nested, ok
+	switch v := value.(type) {
+	case bson.A:
+		return v, true
+	case []any:
+		return bson.A(v), true
+	}
+	return nil, false
 }
 
 func str(doc bson.M, key string) string {
