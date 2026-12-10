@@ -55,10 +55,10 @@ export async function deriveKeys(
       });
       break;
     case "scrypt": {
-      // noble's scrypt N is a power-of-two cost. `memory` is expressed in KiB,
-      // which maps 1:1 to N for r=8.
+      // Legacy vaults store the scrypt cost as N/1024, so multiply it back
+      // to avoid locking out every account created before v3.
       derived = await scryptAsync(passwordBytes, salt, {
-        N: params.memory,
+        N: params.memory * 1024,
         r: 8,
         p: params.parallelism,
         dkLen: 64,
@@ -150,8 +150,68 @@ export async function decryptItem(
   item: VaultItem,
   key: CryptoKey,
 ): Promise<DecryptedItem> {
-  const fields = await decryptJSON<ItemFields>(item.secret, key);
+  const plaintext = await decryptString(item.secret, key);
+  let fields: ItemFields;
+  try {
+    const parsed = JSON.parse(plaintext) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new Error("not a fields object");
+    }
+    fields = parsed as ItemFields;
+  } catch {
+    // Pre-v3 vaults encrypted a single string per record rather than a JSON
+    // fields object. Keep those records usable after migration.
+    fields = legacyFields(item, plaintext);
+  }
   return { ...item, fields };
+}
+
+function legacyFields(item: VaultItem, plaintext: string): ItemFields {
+  const meta = item.metadata ?? {};
+  const text = (key: string): string => {
+    const value = meta[key];
+    return typeof value === "string" ? value : "";
+  };
+  switch (item.type) {
+    case "login":
+      return {
+        username: text("username") || text("identifier"),
+        password: plaintext,
+        url: text("url") || text("siteUrl"),
+        notes: text("notes"),
+      };
+    case "payment_card":
+      return {
+        cardholder: text("cardholder") || text("cardHolder"),
+        number: plaintext,
+        expiry: text("expiry") || text("expiresAt"),
+        cvc: "",
+        notes: text("notes"),
+      };
+    case "identity":
+      return {
+        firstName: text("firstName"),
+        lastName: text("lastName"),
+        email: text("email"),
+        phone: text("phone"),
+        address: text("address"),
+        notes: text("notes"),
+      };
+    case "api_key":
+      return {
+        key: plaintext,
+        service: text("service") || text("issuer"),
+        notes: text("notes"),
+      };
+    case "ssh_key":
+      return {
+        privateKey: plaintext,
+        publicKey: text("publicKey"),
+        passphrase: text("passphrase"),
+      };
+    case "secure_note":
+      return { body: plaintext };
+  }
 }
 
 export async function decryptItems(

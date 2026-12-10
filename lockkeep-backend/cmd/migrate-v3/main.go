@@ -321,8 +321,20 @@ func (m *migrator) migratePersonalVaults() error {
 			"created_at": mustTime(item, "created_at"),
 			"updated_at": mustTime(item, "updated_at"),
 		}
-		if metadata, ok := doc(item, "metadata"); ok {
-			record["metadata"] = metadata
+		metadata := bson.M{}
+		if nested, ok := doc(item, "metadata"); ok {
+			for key, value := range nested {
+				metadata[key] = value
+			}
+		}
+		if url := str(item, "site_url"); url != "" {
+			metadata["site_url"] = url
+		}
+		if identifier := str(item, "identifier"); identifier != "" {
+			metadata["identifier"] = identifier
+		}
+		if normalized := normalizeItemMetadata(metadata); len(normalized) > 0 {
+			record["metadata"] = normalized
 		}
 		if err := m.upsert("personal_vault_items", id, record); err != nil {
 			return err
@@ -350,12 +362,12 @@ func (m *migrator) migrateOrganizations() error {
 			tier = "free"
 		}
 		record := bson.M{
-			"name":                   str(workspace, "name"),
-			"slug":                   str(workspace, "slug"),
-			"created_by_profile_id":  owner,
-			"tier":                   tier,
-			"created_at":             mustTime(workspace, "created_at"),
-			"updated_at":             mustTime(workspace, "updated_at"),
+			"name":                  str(workspace, "name"),
+			"slug":                  str(workspace, "slug"),
+			"created_by_profile_id": owner,
+			"tier":                  tier,
+			"created_at":            mustTime(workspace, "created_at"),
+			"updated_at":            mustTime(workspace, "updated_at"),
 		}
 		if record["slug"] == "" {
 			record["slug"] = slugify(str(workspace, "name"), id.Hex())
@@ -707,6 +719,40 @@ func (m *migrator) upsert(collection string, id bson.ObjectID, doc bson.M) error
 		return fmt.Errorf("upsert %s/%s: %w", collection, id.Hex(), err)
 	}
 	return nil
+}
+
+// normalizeItemMetadata maps the field names used by the legacy clients onto
+// the v3 metadata keys, so lists and the extension can match items by URL and
+// username without a client-side rewrite.
+func normalizeItemMetadata(in bson.M) bson.M {
+	if len(in) == 0 {
+		return nil
+	}
+	aliases := map[string]string{
+		"siteUrl":    "url",
+		"site_url":   "url",
+		"identifier": "username",
+		"cardHolder": "cardholder",
+		"expiresAt":  "expiry",
+		"issuer":     "service",
+	}
+	out := bson.M{}
+	// Canonical keys win over aliases regardless of map iteration order.
+	for key, value := range in {
+		if _, alias := aliases[key]; !alias {
+			out[key] = value
+		}
+	}
+	for key, value := range in {
+		target, alias := aliases[key]
+		if !alias {
+			continue
+		}
+		if _, exists := out[target]; !exists {
+			out[target] = value
+		}
+	}
+	return out
 }
 
 func legacyRole(roleID string) string {

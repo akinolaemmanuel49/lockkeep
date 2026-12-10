@@ -248,6 +248,14 @@ per-path key. If `LOCKKEEP_KEK` is empty, secret migration is skipped with a
 warning; rerun with the production key. The tool upserts by legacy `_id`, so
 reruns are safe and idempotent.
 
+Personal vault payloads stay opaque: the migration copies their ciphertext and
+normalizes the clear metadata keys (`siteUrl` → `url`, `identifier` →
+`username`, and so on). The v3 clients keep the legacy scrypt cost convention
+(`N = memory × 1024`) and fall back to single-value fields when an old item
+decrypts to a plain string rather than a v3 JSON fields object, so existing
+vaults remain readable. Item records from the pre-v2 seed shape, which have no
+`secret` document, are counted as `vault_items_legacy_v1` and left untouched.
+
 ## Design system
 
 `packages/ui` holds the shared neutral SaaS design system: light/dark tokens,
