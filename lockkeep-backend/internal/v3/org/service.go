@@ -129,12 +129,15 @@ func (s *Service) CreateOrg(ctx context.Context, profileID bson.ObjectID, in Cre
 		return nil, ErrConflict
 	}
 
+	now := time.Now()
 	org := &domain.Organization{
 		ID:                 bson.NewObjectID(),
 		Name:               in.Name,
 		Slug:               slug,
 		CreatedByProfileID: profileID,
 		Tier:               domain.TierFree,
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
 	if err := s.store.CreateOrganization(ctx, org); err != nil {
 		return nil, err
@@ -434,6 +437,7 @@ func (s *Service) CreateProject(ctx context.Context, profileID bson.ObjectID, or
 	if existing != nil {
 		return nil, ErrConflict
 	}
+	now := time.Now()
 	p := &domain.Project{
 		ID:             bson.NewObjectID(),
 		OrganizationID: org.ID,
@@ -441,6 +445,8 @@ func (s *Service) CreateProject(ctx context.Context, profileID bson.ObjectID, or
 		Slug:           slug,
 		Description:    in.Description,
 		CreatedBy:      profileID,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 	if err := s.store.CreateProject(ctx, p); err != nil {
 		return nil, err
@@ -574,6 +580,7 @@ func (s *Service) CreateSecret(ctx context.Context, profileID bson.ObjectID, org
 	if existing != nil {
 		return nil, ErrConflict
 	}
+	now := time.Now()
 	path := &domain.SecretPath{
 		ID:             bson.NewObjectID(),
 		OrganizationID: org.ID,
@@ -583,6 +590,8 @@ func (s *Service) CreateSecret(ctx context.Context, profileID bson.ObjectID, org
 		LatestVersion:  1,
 		Metadata:       in.Metadata,
 		CreatedBy:      profileID,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 	if err := s.store.CreateSecretPath(ctx, path); err != nil {
 		return nil, err
@@ -676,6 +685,7 @@ func (s *Service) UpdateSecret(ctx context.Context, profileID bson.ObjectID, org
 	}
 	pathDoc.CurrentVersion = next
 	pathDoc.LatestVersion = next
+	pathDoc.UpdatedAt = time.Now()
 	s.audit(ctx, &org.ID, &profileID, "secret.write", "secret_path", pathDoc.ID.Hex(), bson.M{"path": pathDoc.Path, "version": next})
 	return s.view(ctx, pathDoc, next, in.Data, pathDoc.Metadata)
 }
@@ -797,6 +807,7 @@ func (s *Service) writeVersion(ctx context.Context, path *domain.SecretPath, ver
 		Nonce:          nonce,
 		DataHash:       hex.EncodeToString(sum[:]),
 		CreatedBy:      profileID,
+		CreatedAt:      time.Now(),
 	}
 	return s.store.CreateSecretVersion(ctx, doc)
 }
@@ -811,13 +822,14 @@ func (s *Service) view(_ context.Context, path *domain.SecretPath, version int, 
 
 func (s *Service) audit(ctx context.Context, orgID, actorID *bson.ObjectID, action, resourceType, resourceID string, metadata bson.M) {
 	e := &domain.AuditEvent{
-		ID:           bson.NewObjectID(),
+		ID:             bson.NewObjectID(),
 		OrganizationID: orgID,
 		ActorProfileID: actorID,
-		Action:       action,
-		ResourceType: resourceType,
-		ResourceID:   resourceID,
-		Metadata:     metadata,
+		Action:         action,
+		ResourceType:   resourceType,
+		ResourceID:     resourceID,
+		Metadata:       metadata,
+		CreatedAt:      time.Now(),
 	}
 	s.store.LogAudit(ctx, e)
 }

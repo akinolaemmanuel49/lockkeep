@@ -189,7 +189,13 @@ func (m *migrator) migrateAccounts() error {
 			"created_at":     created,
 			"updated_at":     updated,
 		}
-		if hash := passwordByUser[userID]; hash != "" {
+		hash := passwordByUser[userID]
+		if hash == "" {
+			// Very old user documents kept the hash inline instead of in an
+			// identity record.
+			hash = str(user, "password_hash")
+		}
+		if hash != "" {
 			account["password_hash"] = hash
 		}
 		if lastLogin := lastLoginByUser[userID]; lastLogin != nil {
@@ -227,17 +233,30 @@ func (m *migrator) migratePersonalVaults() error {
 		if !ok {
 			continue
 		}
-		vault, ok := doc(user, "vault")
-		if !ok {
+		vault, hasVault := doc(user, "vault")
+		kdf, hasKDF := doc(vault, "kdf")
+		verification := str(vault, "verification_hash")
+		version := intOf(vault, "version")
+		if !hasVault || !hasKDF {
+			// Very old user documents stored vault metadata at the top level.
+			verification = firstNonEmpty(verification, str(user, "verification_hash"))
+			if topKDF, ok := doc(user, "kdf_params"); ok {
+				kdf, hasKDF = topKDF, true
+			}
+			if version == 0 {
+				version = 1
+			}
+		}
+		if verification == "" || !hasKDF || str(kdf, "salt") == "" {
+			m.skipped["users_without_vault"]++
 			continue
 		}
-		kdf, _ := doc(vault, "kdf")
 		created := mustTime(user, "created_at")
 		updated := mustTime(user, "updated_at")
 		v := bson.M{
 			"profile_id":        userID,
-			"version":           intOf(vault, "version"),
-			"verification_hash": str(vault, "verification_hash"),
+			"version":           version,
+			"verification_hash": verification,
 			"kdf": bson.M{
 				"algorithm":   str(kdf, "algorithm"),
 				"salt":        str(kdf, "salt"),
@@ -278,11 +297,19 @@ func (m *migrator) migratePersonalVaults() error {
 		default:
 			itemType = "secure_note"
 		}
-		secret, _ := doc(item, "secret")
+		secret, hasSecret := doc(item, "secret")
+		name := str(item, "name")
+		if !hasSecret || name == "" || str(secret, "ciphertext") == "" {
+			// Pre-v2 item documents kept a single encrypted field
+			// (encrypted_password/iv/tag) and cannot be decrypted by the v3
+			// client. Leave the source document untouched and report it.
+			m.skipped["vault_items_legacy_v1"]++
+			continue
+		}
 		record := bson.M{
 			"profile_id": userID,
 			"type":       itemType,
-			"name":       str(item, "name"),
+			"name":       name,
 			"secret": bson.M{
 				"ciphertext": str(secret, "ciphertext"),
 				"iv":         str(secret, "iv"),
