@@ -15,7 +15,9 @@ import {
   deriveKeys,
   encryptFields,
   errorMessage,
+  exportVaultKey,
   hostOf,
+  importVaultKey,
   matchItemToHost,
   type DecryptedItem,
   type LoginFields,
@@ -23,8 +25,10 @@ import {
 } from "@lockkeep/core";
 import { api, PERSONAL_APP_URL, tokens } from "../../lib/api";
 import {
+  SESSION_TTL_MS,
   type CapturedLogin,
   type RuntimeMessage,
+  type VaultSession,
 } from "../../lib/messages";
 
 type Phase =
@@ -76,8 +80,27 @@ export function App() {
       await loadTab();
       await refreshCaptures();
       if (!tokens.get()) {
+        void browser.runtime
+          .sendMessage({ type: "LK_CLEAR_SESSION" } satisfies RuntimeMessage)
+          .catch(() => {});
         if (!cancelled) setPhase("anon");
         return;
+      }
+      try {
+        const res = (await browser.runtime.sendMessage({
+          type: "LK_GET_SESSION",
+        } satisfies RuntimeMessage)) as { session?: VaultSession | null };
+        if (res?.session) {
+          const importedKey = await importVaultKey(res.session.keyHex);
+          if (cancelled) return;
+          setMe(res.session.me);
+          setItems(res.session.items);
+          setKey(importedKey);
+          setPhase("unlocked");
+          return;
+        }
+      } catch {
+        // Fall through to normal auth/locked check if session restore fails.
       }
       try {
         const result = await api.me();
@@ -121,6 +144,9 @@ export function App() {
 
   const signOut = () => {
     api.logout();
+    void browser.runtime
+      .sendMessage({ type: "LK_CLEAR_SESSION" } satisfies RuntimeMessage)
+      .catch(() => {});
     setMe(null);
     setItems([]);
     setKey(null);
@@ -128,6 +154,9 @@ export function App() {
   };
 
   const lock = () => {
+    void browser.runtime
+      .sendMessage({ type: "LK_CLEAR_SESSION" } satisfies RuntimeMessage)
+      .catch(() => {});
     setKey(null);
     setItems([]);
     setPhase("locked");
@@ -139,11 +168,23 @@ export function App() {
     setError(null);
     try {
       const kdf = await api.getKDF();
-      const derived = await deriveKeys(password, kdf);
+      const derived = await deriveKeys(password, kdf, { extractable: true });
       setBusyLabel("Verifying…");
       const res = await api.verifyVault(derived.verificationHash);
       setBusyLabel("Decrypting items…");
       const decrypted = await decryptItems(res.items, derived.encryptionKey);
+      const currentMe = me ?? (await api.me());
+      const keyHex = await exportVaultKey(derived.encryptionKey);
+      await browser.runtime.sendMessage({
+        type: "LK_SET_SESSION",
+        session: {
+          keyHex,
+          items: decrypted,
+          me: currentMe,
+          expiresAt: Date.now() + SESSION_TTL_MS,
+        },
+      } satisfies RuntimeMessage);
+      setMe(currentMe);
       setKey(derived.encryptionKey);
       setItems(decrypted);
       setPhase("unlocked");
@@ -213,7 +254,12 @@ export function App() {
         },
         secret,
       });
-      setItems((prev) => [{ ...created, fields }, ...prev]);
+      const nextItems = [{ ...created, fields }, ...items];
+      setItems(nextItems);
+      await browser.runtime.sendMessage({
+        type: "LK_UPDATE_SESSION_ITEMS",
+        items: nextItems,
+      } satisfies RuntimeMessage);
       await browser.runtime.sendMessage({
         type: "LK_DISMISS_CAPTURE",
         id: capture.id,
