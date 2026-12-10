@@ -7,14 +7,14 @@ import (
 	"context"
 	"log"
 
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/auth"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/config"
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/httpapi"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/infrastructure/persistence/mongo"
-	"github.com/akinolaemmanuel49/lockkeep-backend/internal/v3/auth"
-	"github.com/akinolaemmanuel49/lockkeep-backend/internal/v3/httpapi"
-	"github.com/akinolaemmanuel49/lockkeep-backend/internal/v3/org"
-	"github.com/akinolaemmanuel49/lockkeep-backend/internal/v3/seal"
-	"github.com/akinolaemmanuel49/lockkeep-backend/internal/v3/server"
-	"github.com/akinolaemmanuel49/lockkeep-backend/internal/v3/store"
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/org"
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/seal"
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/server"
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/store"
 	"github.com/joho/godotenv"
 )
 

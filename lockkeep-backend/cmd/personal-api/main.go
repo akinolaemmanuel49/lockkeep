@@ -1,18 +1,18 @@
 // Command personal-api is the personal-vault service: accounts, profiles, and
-// zero-knowledge vault items. It is one of the two independent v3 deployables.
+// zero-knowledge vault items. It is one of the two independent deployables.
 package main
 
 import (
 	"context"
 	"log"
 
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/auth"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/config"
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/httpapi"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/infrastructure/persistence/mongo"
-	"github.com/akinolaemmanuel49/lockkeep-backend/internal/v3/auth"
-	"github.com/akinolaemmanuel49/lockkeep-backend/internal/v3/httpapi"
-	"github.com/akinolaemmanuel49/lockkeep-backend/internal/v3/personal"
-	"github.com/akinolaemmanuel49/lockkeep-backend/internal/v3/server"
-	"github.com/akinolaemmanuel49/lockkeep-backend/internal/v3/store"
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/personal"
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/server"
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/store"
 	"github.com/joho/godotenv"
 )
 

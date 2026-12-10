@@ -12,7 +12,7 @@ import { MembersScreen } from "./screens/MembersScreen";
 import { AuditScreen } from "./screens/AuditScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 
-function Workspace() {
+function OrgApp() {
   const { current } = useOrgs();
   const [view, setView] = useState<OrgView>("projects");
   const [project, setProject] = useState<Project | null>(null);
@@ -71,7 +71,7 @@ function Root() {
 
   return (
     <OrgsProvider>
-      <Workspace />
+      <OrgApp />
     </OrgsProvider>
   );
 }

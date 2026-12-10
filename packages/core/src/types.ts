@@ -23,7 +23,7 @@ export interface Profile {
 
 // ─── Personal vault ────────────────────────────────────────────────────────
 
-export type KDFAlgorithm = "argon2id" | "scrypt";
+export type KDFAlgorithm = "argon2id";
 
 export interface KDFParams {
   algorithm: KDFAlgorithm;

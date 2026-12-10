@@ -1,416 +1,267 @@
 # LockKeep
 
-**Zero Trust Secrets Manager**
+LockKeep is a self-hosted secrets manager with two products that share one
+cryptographic core:
 
-LockKeep is a self-hosted, zero-knowledge secrets manager built with security-first principles. It encrypts all vault items client-side, supports modern KDF algorithms (scrypt, Argon2id), and automatically migrates secrets to match your organization's current crypto policy.
+- **Personal** — a zero-knowledge password and credential vault, available as a
+  web app and a Manifest V3 browser extension with autofill and save prompts.
+- **Organizations** — a shared vault for teams, with role-based access,
+  projects, HashiCorp-KV-style versioned secret paths, and an audit trail.
 
-> **Monorepo layout** — this repository contains both the backend (`lockkeep-backend/`, Go + Gin) and the frontend (`lockkeep-frontend/`, React Router + Vite), with their full commit histories merged in. There are no git submodules.
-
-> **v3 redesign (in progress)** — the next product split lives alongside the
-> legacy app: a browser-extension-first **Personal** vault and a
-> HashiCorp-KV-style **Organizations** vault, backed by two independent
-> services. See [REDESIGN-V3.md](./REDESIGN-V3.md) for the schema, API,
-> migration and local setup.
-
----
-
-## Features
-
-- **Zero-Trust Architecture** — All secrets are encrypted client-side before reaching the server. The server never sees plaintext.
-- **Auto Secret Migration** — Secrets are automatically re-encrypted to match the current crypto policy on vault unlock and password change, with transparent version tracking.
-- **Modern KDF Support** — Pluggable key derivation: `scrypt` and `argon2id`.
-- **OAuth2 Authentication** — Managed via Auth0 with JWT access tokens (session storage) and refresh tokens (HTTP-only cookies).
-- **Production-Ready Infrastructure** — Docker containerization, Traefik load balancing, and MongoDB replica sets for high availability.
-- **Workspaces & Shared Secrets** — Workspace/team RBAC, server-managed shared secrets (KMS-backed), and machine-to-machine *environment-var injection* with secrets decrypted on the client. Tiered limits (free/pro/enterprise) enforced at API layer. See [WORKSPACES-FEATURE.md](./WORKSPACES-FEATURE.md).
+The personal vault is encrypted end-to-end in the browser: the server stores
+ciphertext and never receives the master password. Shared organization secrets
+are encrypted at rest with a server-managed key so every authorized member can
+read the current version.
 
 ---
 
-## Tech Stack
+## Repository layout
 
-| Layer | Technology |
-|-------|------------|
-| Backend | Go (Gin framework) |
-| Frontend | React Router v7 + Vite |
-| Database | MongoDB (3-node replica set: 1 primary, 2 secondaries) |
-| Load Balancer / Router | Traefik v3 |
-| Auth | Auth0 (OAuth2) |
-| Containerization | Docker & Docker Compose |
+```
+.
+├── apps/
+│   ├── personal/            React web app for the personal vault
+│   ├── personal-extension/  WXT + React MV3 browser extension
+│   └── org/                 React web app for organizations
+├── packages/
+│   ├── core/                Shared types, crypto, and API clients
+│   └── ui/                  Design tokens, icons, and React primitives
+├── lockkeep-backend/        Go services (personal-api and org-api)
+└── infra/                   Docker Compose deployment
+```
+
+The repository is an npm workspace: `packages/*` and `apps/*` are installed and
+built together from the root.
 
 ---
 
 ## Architecture
 
 ```
-┌─────────────────┐      ┌─────────────────┐      ┌─────────────────┐
-│   Traefik       │──────│  lockkeep-ui    │      │ lockkeep-server │
-│   (:80, :8080)  │      │   (:3000)       │      │    (:8000)      │
-└─────────────────┘      └─────────────────┘      └─────────────────┘
-        │                                                    │
-        └────────────────────────────────────────────────────┘
-                              │
-                    ┌─────────────────┐
-                    │  MongoDB RS     │
-                    │  (3 replicas)   │
-                    └─────────────────┘
+                    ┌──────────────────────┐
+  Personal web ────▶│     personal-api     │──┐
+  Extension ──────▶│ accounts, profiles,  │  │
+                    │ zero-knowledge vault │  │
+                    └──────────────────────┘  │
+                                              ├──▶ MongoDB
+                    ┌──────────────────────┐  │
+  Organizations ──▶│       org-api        │──┘
+                    │ orgs, roles,         │
+                    │ projects, secrets    │
+                    └──────────────────────┘
 ```
 
-- **Traefik** routes traffic by hostname:
-  - `lockkeep.localhost` → frontend
-  - `api.lockkeep.localhost` → backend
-- **Scaling**: Use `docker compose up --scale server=N` to spin up multiple backend instances behind Traefik's load balancer.
-- **MongoDB**: Runs as a 3-node replica set (`rs0`) for fault tolerance and transaction support.
+`personal-api` issues access and refresh tokens. `org-api` validates the same
+access tokens but owns its own routes, schema, and deployable. Both services are
+built from the same Go module and share the MongoDB connection layer.
+
+### Personal vault
+
+- Accounts hold credentials; each account has exactly one profile (display
+  identity and vault owner).
+- A 64-byte key is derived client-side with Argon2id from the master password
+  and server-stored salt/parameters. The first half is the AES-256-GCM vault
+  key; the second half is hashed into the verifier the server stores.
+- Vault items keep a non-sensitive `name`, `type`, and `metadata` in the clear
+  so lists and extension matching work without unlocking. Everything else lives
+  in an encrypted `secret` payload.
+- Supported item types: login, payment card, secure note, identity, API key,
+  and SSH key.
+- Web and extension share the same crypto and API clients from
+  `packages/core`.
+
+### Organizations
+
+- Organization → projects → secret paths. Paths are versioned; every write
+  appends a new version and old versions stay retrievable.
+- Memberships link a profile to an organization with one of four roles:
+  `owner`, `admin`, `member`, or `viewer`.
+- Organization keys are derived from `LOCKKEEP_KEK` with HKDF-SHA256, then
+  scoped per organization and per secret path. Secret values are sealed with
+  AES-256-GCM using the path key.
+- All membership, project, and secret mutations write an audit event.
 
 ---
 
-## Quick Start
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Go 1.25, Gin |
+| Database | MongoDB |
+| Personal web | React 19, TypeScript, Vite |
+| Organization web | React 19, TypeScript, Vite |
+| Extension | WXT, Manifest V3, React |
+| Shared UI | Hand-rolled design system on plain CSS |
+| Crypto | Argon2id, AES-256-GCM, HKDF-SHA256 |
+| Auth | Email + password, JWT access/refresh tokens |
+
+---
+
+## Getting started
 
 ### Prerequisites
 
-- Docker & Docker Compose
-- Auth0 application credentials (see [Auth0 Setup](#auth0-setup))
+- Go 1.25+
+- Node.js 20+ and npm
+- A local MongoDB instance or replica set
 
-### 1. Create the Docker Network
-
-Traefik and all services communicate over an external Docker network:
+### Install
 
 ```bash
-docker network create lockkeep-network
+npm install
 ```
 
-### 2. Configure Environment Variables
+### Configure the backend
 
-**Backend** (`.env` in `lockkeep-backend/`):
+Copy `lockkeep-backend/.env.example` to `lockkeep-backend/.env` and set at
+minimum:
 
 ```env
 PORT=8000
-MONGODB_URI=mongodb://root:password@mongo1:27017,mongo2:27018,mongo3:27019/?replicaSet=rs0&authSource=admin
-ALLOWED_ORIGINS=http://localhost:5173,http://localhost:3000,http://lockkeep.localhost
-JWT_SECRET=your-256-bit-secret-key-here-min-32-chars
-JWT_REFRESH_SECRET=your-refresh-secret-different-from-above
-AUTH0_DOMAIN=your-auth0-domain.auth0.com
-AUTH0_CLIENT_ID=your-auth0-client-id
-AUTH0_CLIENT_SECRET=your-auth0-client-secret
-AUTH0_REDIRECT_URI=http://localhost:5173/callback
+MONGODB_URI=mongodb://localhost:27017/lockkeep
+ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174,http://lockkeep.localhost
+JWT_SECRET=replace-with-at-least-32-random-characters
+JWT_REFRESH_SECRET=replace-with-a-different-secret
+LOCKKEEP_KEK=replace-with-32-random-hex-bytes
 ```
 
-**Frontend** (`.env` in `lockkeep-frontend/`):
+Generate a stable wrapping key with `openssl rand -hex 32`. Keep it safe:
+changing or losing `LOCKKEEP_KEK` makes existing organization secret versions
+unreadable.
 
-```env
-AUTH0_DOMAIN=your-auth0-domain.auth0.com
-AUTH0_CLIENT_ID=your-auth0-client-id
-VITE_AUTH0_REDIRECT_URI=http://localhost:5173/callback
-VITE_LOCKKEEP_API_URI=http://api.lockkeep.localhost/api/v1
-```
-
-> **Security Note:** `JWT_SECRET` and `JWT_REFRESH_SECRET` must be at least 32 characters and cryptographically independent.
-
-### 3. Initialize the MongoDB Replica Set
-
-Start the database layer first:
-
-```bash
-docker compose -f docker-compose.db.yml up -d
-```
-
-Then initialize the replica set (one-time setup):
-
-```bash
-docker exec -it mongo1 mongosh --eval "
-rs.initiate({
-  _id: 'rs0',
-  members: [
-    { _id: 0, host: 'mongo1:27017' },
-    { _id: 1, host: 'mongo2:27017' },
-    { _id: 2, host: 'mongo3:27017' }
-  ]
-})
-"
-```
-
-### 4. Start the Application
-
-**Backend** (with optional scaling; run from `lockkeep-backend/`):
-
-```bash
-# Build image
-docker build -t lockkeep-server:latest .
-# Single instance
-docker compose -f docker-compose.server.yml up -d
-
-# Or scale horizontally
-docker compose -f docker-compose.server.yml up -d --scale server=3
-```
-
-**Frontend** (run from `lockkeep-frontend/`):
-
-```bash
-# Build image
-docker build -t lockkeep-ui:latest .
-
-docker compose -f docker-compose.frontend.yml up -d
-```
-
-### 5. Access the Application
-
-| Service | URL |
-|---------|-----|
-| LockKeep UI | http://lockkeep.localhost |
-| API | http://api.lockkeep.localhost |
-| Traefik Dashboard | http://localhost:8080 |
-| Mongo Express | http://localhost:8081 |
-
-> Add `127.0.0.1 lockkeep.localhost api.lockkeep.localhost` to your `/etc/hosts` file if these domains don't resolve.
-
----
-
-## Auth0 Setup
-
-1. Create a new **Single Page Application** in your Auth0 dashboard.
-2. Configure **Allowed Callback URLs**: `http://localhost:5173/callback`
-3. Configure **Allowed Logout URLs**: `http://lockkeep.localhost`
-4. Configure **Allowed Web Origins**: `http://lockkeep.localhost`
-5. Copy the **Domain**, **Client ID**, and **Client Secret** into your `.env` files.
-
----
-
-## Docker Compose Reference
-
-### Database (`docker-compose.db.yml`)
-
-```yaml
-services:
-  traefik:
-    image: traefik:v3.7
-    command:
-      - "--api.insecure=true"
-      - "--providers.docker=true"
-      - "--entrypoints.web.address=:80"
-    ports:
-      - "80:80"
-      - "8080:8080"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    networks:
-      - lockkeep-network
-
-  mongo1:
-    image: mongo
-    command:
-      - sh
-      - -c
-      - |
-        cp /tmp/mongo-keyfile /etc/mongo-keyfile &&
-        chmod 400 /etc/mongo-keyfile &&
-        exec mongod --replSet rs0 --bind_ip_all --keyFile /etc/mongo-keyfile
-    restart: always
-    healthcheck:
-      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    ports:
-      - 27017:27017
-    networks:
-      - lockkeep-network
-    volumes:
-      - ./secrets/mongo-keyfile:/tmp/mongo-keyfile:ro
-      - mongo1:/data/db
-
-  mongo2:
-    image: mongo
-    command:
-      - sh
-      - -c
-      - |
-        cp /tmp/mongo-keyfile /etc/mongo-keyfile &&
-        chmod 400 /etc/mongo-keyfile &&
-        exec mongod --replSet rs0 --bind_ip_all --keyFile /etc/mongo-keyfile
-    restart: always
-    healthcheck:
-      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    ports:
-      - 27018:27017
-    networks:
-      - lockkeep-network
-    volumes:
-      - ./secrets/mongo-keyfile:/tmp/mongo-keyfile:ro
-      - mongo2:/data/db
-
-  mongo3:
-    image: mongo
-    command:
-      - sh
-      - -c
-      - |
-        cp /tmp/mongo-keyfile /etc/mongo-keyfile &&
-        chmod 400 /etc/mongo-keyfile &&
-        exec mongod --replSet rs0 --bind_ip_all --keyFile /etc/mongo-keyfile
-    restart: always
-    healthcheck:
-      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    ports:
-      - 27019:27017
-    networks:
-      - lockkeep-network
-    volumes:
-      - ./secrets/mongo-keyfile:/tmp/mongo-keyfile:ro
-      - mongo3:/data/db
-
-  mongo-express:
-    image: mongo-express
-    restart: always
-    ports:
-      - 8081:8081
-    environment:
-      ME_CONFIG_MONGODB_URL: mongodb://root:password@mongo1:27017,mongo2:27017,mongo3:27017/admin?replicaSet=rs0
-      ME_CONFIG_BASICAUTH_ENABLED: true
-      ME_CONFIG_BASICAUTH_USERNAME: mongoexpressuser
-      ME_CONFIG_BASICAUTH_PASSWORD: mongoexpresspass
-    networks:
-      - lockkeep-network
-
-networks:
-  lockkeep-network:
-    external: true
-
-volumes:
-  mongo1:
-  mongo2:
-  mongo3:
-```
-
-> **Note:** Generate a MongoDB keyfile before starting: `openssl rand -base64 756 > secrets/mongo-keyfile && chmod 400 secrets/mongo-keyfile`
-
-### Server (`docker-compose.server.yml`)
-
-```yaml
-services:
-  server:
-    image: lockkeep-server
-    labels:
-      - "traefik.http.routers.lockkeep-server.rule=Host(`api.lockkeep.localhost`)"
-      - "traefik.http.services.lockkeep-server.loadbalancer.server.port=8000"
-    ports:
-      - 8000:8000
-    depends_on:
-      mongo1:
-        condition: service_healthy
-      mongo2:
-        condition: service_healthy
-      mongo3:
-        condition: service_healthy
-    env_file:
-      - .env
-    networks:
-      - lockkeep-network
-
-networks:
-  lockkeep-network:
-    external: true
-```
-
-### Frontend (`docker-compose.frontend.yml`)
-
-```yaml
-services:
-  frontend:
-    image: lockkeep-ui
-    labels:
-      - "traefik.http.routers.lockkeep-ui.rule=Host(`lockkeep.localhost`)"
-      - "traefik.http.services.lockkeep-ui.loadbalancer.server.port=3000"
-    env_file:
-      - .env
-    networks:
-      - lockkeep-network
-
-networks:
-  lockkeep-network:
-    external: true
-```
-
----
-
-## Crypto Policy & Secret Versioning
-
-LockKeep's crypto policy defines the active KDF parameters (algorithm, cost factors, salt length). When a policy changes:
-
-1. **Detection**: On unlock, the client compares the user's stored KDF params with the current policy.
-2. **Auto-Migration**: If they differ, all vault items are transparently decrypted with the old key and re-encrypted with a key derived under the new policy.
-3. **Version Tracking**: Each secret is tagged with the policy version used for its encryption, enabling auditability and future migration paths.
-
-Supported KDFs:
-- `scrypt` (N, r, p configurable)
-- `argon2id` (memory, iterations, parallelism configurable)
-
----
-
-## Record Types
-
-The vault supports six encrypt-at-rest record types. Every type stores a single,
-client-side-encrypted secret plus an optional plaintext `metadata` map
-(non-sensitive details such as identifiers, usernames, expiry dates, or scopes):
-
-| Type | API value | Secret (encrypted) | Sample metadata |
-|------|-----------|--------------------|-----------------|
-| Password / Login | `login` | password | `siteUrl`, `identifier`, `notes` |
-| Environment Variable | `environment` | variable value | `notes` |
-| SSH Key | `ssh_key` | private key body | `username`, `notes` |
-| Secure Note | `secure_note` | note content | `notes` |
-| Payment Card | `payment_card` | PAN (card number) | `cardHolder`, `expiresAt`, `notes` |
-| API Key | `api_key` | key value | `issuer`, `scopes`, `notes` |
-
-> **Security note:** `metadata` is stored as plaintext on the server alongside the
-> AES-GCM-encrypted secret. Never place sensitive material (passwords, keys, PANs,
-> CVVs) in metadata — only in the encrypted `secret` field. Because each record has
-> a single encrypted field, sensitive secondary values (e.g. card CVV or an SSH key
-> passphrase) are intentionally not supported.
-
-> **Unlock-on-save:** If the vault locks — or its short-lived unlock token expires —
-> while you're composing a record, saving prompts for the master password and then
-> completes the save automatically. Nothing typed is lost; the same applies when
-> revealing, copying, or decrypting a secret mid-session.
-
----
-
-## Development
-
-### Backend
+### Run the services
 
 ```bash
 cd lockkeep-backend
-go mod download
-go run ./cmd/api
+go run ./cmd/personal-api   # http://localhost:8000
+go run ./cmd/org-api        # http://localhost:8001
 ```
 
-### Frontend
+Both processes read the same `.env`. Run them in separate terminals, or set
+`PORT=8001` for the org service.
+
+### Run the apps
 
 ```bash
-cd lockkeep-frontend
-npm install
-npm run dev
+npm run dev:personal    # http://localhost:5173
+npm run dev:org         # http://localhost:5174
+npm run dev:extension   # WXT dev build for the browser extension
 ```
+
+The apps default to `http://localhost:8000/api/personal/v1` and
+`http://localhost:8001/api/orgs/v1`. Override these with
+`VITE_PERSONAL_API_URL`, `VITE_ORG_API_URL`, `VITE_PERSONAL_APP_URL`, and
+`VITE_ORG_APP_URL`.
 
 ---
 
-## Roadmap: Organizations & Shared Secrets
+## Environment variables
 
-LockKeep is expanding from a single-user password vault to an organization-level
-secrets platform with **environment-variable injection** for machines and CI.
-The implementation plan — including the current zero-knowledge MVP assessment,
-the two shared-secret modes (server-managed and client-decrypted), the machine
-identity/API-key model, and the phased roadmap — lives in
-[`PLAN-ORGANIZATIONS.md`](./PLAN-ORGANIZATIONS.md).
+| Variable | Service | Purpose |
+|---|---|---|
+| `PORT` | both | Listen port (default `8000`) |
+| `MONGODB_URI` | both | MongoDB connection string |
+| `ALLOWED_ORIGINS` | both | Comma-separated CORS allowlist; supports `chrome-extension://*` and `moz-extension://*` prefixes |
+| `JWT_SECRET` | both | Access-token signing key (≥32 characters) |
+| `JWT_REFRESH_SECRET` | both | Refresh-token signing key, independent of `JWT_SECRET` |
+| `LOCKKEEP_KEK` | `org-api` | Server-side key material for organization secret encryption |
 
-Current status:
+If `LOCKKEEP_KEK` is empty, `org-api` generates an ephemeral key and logs a
+warning; restarting the service then makes existing shared secrets unreadable.
+Always set it outside local experimentation.
 
-- [x] Merge backend + frontend into a single repo (no submodules)
-- [~] Org/team RBAC scaffolding (services, tests, middleware)
-- [ ] Shared secrets (server-managed, KMS-backed)
-- [ ] Service accounts, applications, environments, env-var injection
-- [ ] Personal vault refactor on the new `/api/v2` route surface
+---
+
+## API overview
+
+### `personal-api` — `/api/personal/v1`
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/auth/register` | Create an account and profile |
+| `POST` | `/auth/login` | Issue a token pair |
+| `POST` | `/auth/refresh` | Rotate the access token |
+| `GET` | `/crypto-policy` | Current KDF parameters |
+| `GET` | `/me` | Account, profile, and vault summary |
+| `PATCH` | `/me` | Update the display name |
+| `POST` | `/me/password` | Change the account password |
+| `GET` | `/me/vault/kdf` | Vault KDF parameters |
+| `POST` | `/me/vault/setup` | Store KDF parameters and verifier |
+| `POST` | `/me/vault/verify` | Verify the master password |
+| `GET` | `/me/vault/items` | List item metadata |
+| `POST` | `/me/vault/items` | Create an item |
+| `GET` | `/me/vault/items/:itemID` | Read an item |
+| `PUT` | `/me/vault/items/:itemID` | Update an item |
+| `DELETE` | `/me/vault/items/:itemID` | Delete an item |
+
+### `org-api` — `/api/orgs/v1`
+
+All routes require a bearer token.
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/orgs` | List the caller's organizations |
+| `POST` | `/orgs` | Create an organization |
+| `GET/PATCH/DELETE` | `/orgs/:orgSlug` | Read, update, or delete an organization |
+| `GET/POST` | `/orgs/:orgSlug/members` | List or add members |
+| `PATCH/DELETE` | `/orgs/:orgSlug/members/:profileID` | Change a role or remove a member |
+| `GET/POST` | `/orgs/:orgSlug/projects` | List or create projects |
+| `GET/PATCH/DELETE` | `/orgs/:orgSlug/projects/:projectSlug` | Read, update, or delete a project |
+| `GET/POST` | `/orgs/:orgSlug/projects/:projectSlug/secrets` | List or create secret paths |
+| `GET/PUT/DELETE` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID` | Read, update, or delete a secret path |
+| `GET` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/versions` | List version history |
+| `GET` | `/orgs/:orgSlug/audit` | Read audit events |
+
+---
+
+## Security model
+
+- Personal vault plaintext never leaves the browser. The server stores KDF
+  parameters, a verifier hash, and AES-GCM ciphertext.
+- Access tokens are short-lived (5 minutes); refresh tokens last 7 days. The
+  refresh endpoint lives on `personal-api`; the org client delegates refresh to
+  it.
+- Organization secret values are encrypted with per-organization,
+  per-path keys derived from `LOCKKEEP_KEK`. The plaintext key is never written
+  to MongoDB.
+- Role checks run on every organization route. Owners cannot be removed or
+  reassigned through the member endpoints.
+- Audit events record who changed what, without secret values.
+
+---
+
+## Scripts
+
+| Command | Description |
+|---|---|
+| `npm run dev:personal` | Run the personal web app |
+| `npm run dev:org` | Run the organization web app |
+| `npm run dev:extension` | Run the extension in dev mode |
+| `npm run build:personal` | Build the personal web app |
+| `npm run build:org` | Build the organization web app |
+| `npm run build:extension` | Build the extension |
+| `npm run typecheck` | Type-check every npm workspace |
+| `cd lockkeep-backend && go test ./...` | Run backend tests |
+
+---
+
+## Deployment
+
+`infra/docker-compose.yml` builds both services from
+`lockkeep-backend/Dockerfile` and expects an external `lockkeep-network`:
+
+```bash
+docker network create lockkeep-network
+
+docker build -f lockkeep-backend/Dockerfile \
+  --build-arg SERVICE=personal-api -t lockkeep/personal-api lockkeep-backend
+docker build -f lockkeep-backend/Dockerfile \
+  --build-arg SERVICE=org-api -t lockkeep/org-api lockkeep-backend
+
+docker compose -f infra/docker-compose.yml up -d
+```
+
+The Compose file maps personal to `8000` and org to `8001` and includes Traefik
+labels for `api.lockkeep.localhost`. Point the web apps at the matching public
+URLs when building for production.
