@@ -8,23 +8,25 @@ db.cryptopolicy.deleteMany({});
 // -----------------------------------------------------------------------------
 // Current Crypto Policy (v1 - Scrypt)
 // -----------------------------------------------------------------------------
-db.cryptopolicy.insertOne({
-    _id: "current",
+db.cryptopolicy.insertOne(
+    {
+        _id: "current",
 
-    version: 1,
+        version: 1,
 
-    kdf_params: {
-        algorithm: "scrypt",
-
-        // scrypt parameters
-        // N = 2^17
-        memory: 128,
-        iterations: 17,
-        parallelism: 1
-    },
-
-    updated_at: new Date()
-});
+        kdf_params: 
+            {
+                algorithm: "scrypt",
+                // scrypt parameters
+                // N = 2^17
+                
+                memory: 128,
+                iterations: 17,
+                parallelism: 1
+            },
+        updated_at: new Date()
+    }
+);
 
 
 // -----------------------------------------------------------------------------
@@ -33,22 +35,25 @@ db.cryptopolicy.insertOne({
 // -----------------------------------------------------------------------------
 
 /*
-db.cryptopolicy.insertOne({
-    _id: "current",
+db.cryptopolicy.insertOne(
+    {
+        _id: "current",
 
-    version: 2,
+        version: 2,
 
-    kdf_params: {
-        algorithm: "argon2id",
+        kdf_params: 
+            {
+                algorithm: "argon2id",
 
-        // Argon2id parameters
-        memory: 65536,      // 64 MiB
-        iterations: 3,
-        parallelism: 1
-    },
+                // Argon2id parameters
+                memory: 65536,      // 64 MiB
+                iterations: 3,
+                parallelism: 1
+            },
 
-    updated_at: new Date()
-});
+        updated_at: new Date()
+    }
+);
 */
 
 print("Crypto policy seeded successfully.");
