@@ -1,0 +1,22 @@
+{
+  "name": "lockkeep",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:personal": "npm run dev -w @lockkeep/personal",
+    "dev:org": "npm run dev -w @lockkeep/org",
+    "dev:extension": "npm run dev -w @lockkeep/extension",
+    "build:personal": "npm run build -w @lockkeep/personal",
+    "build:org": "npm run build -w @lockkeep/org",
+    "build:extension": "npm run build -w @lockkeep/extension",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

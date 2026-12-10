@@ -12,8 +12,7 @@ import (
 var ErrCiphertextTampered = errors.New("ciphertext failed authentication")
 
 // Seal encrypts plaintext with AES-256-GCM under the given 32-byte DEK,
-// binding aad to the ciphertext. Used for secret values and for re-wrapping a
-// DEK to a machine client.
+// binding aad to the ciphertext. Used for secret values and wrapped keys.
 func Seal(dek, plaintext, aad []byte) (ciphertext, nonce []byte, err error) {
 	block, err := aes.NewCipher(dek)
 	if err != nil {

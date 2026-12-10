@@ -1,0 +1,68 @@
+# Two independent deployables:
+#
+#   personal-api  accounts, profiles, personal vault items (zero-knowledge)
+#   org-api       organizations, roles, projects, versioned shared secrets
+#
+# Both validate tokens signed with the same JWT secrets. Run behind the same
+# Traefik network.
+name: lockkeep
+
+services:
+  personal-api:
+    build:
+      context: ../lockkeep-backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: personal-api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+      - MONGODB_URI=${MONGODB_URI}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}
+    labels:
+      - "traefik.http.routers.lockkeep-personal-api.rule=Host(`api.lockkeep.localhost`) && PathPrefix(`/api/personal`)"
+      - "traefik.http.services.lockkeep-personal-api.loadbalancer.server.port=8000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8000/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - lockkeep-network
+
+  org-api:
+    build:
+      context: ../lockkeep-backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: org-api
+    restart: unless-stopped
+    ports:
+      - "8001:8000"
+    environment:
+      - PORT=8000
+      - MONGODB_URI=${MONGODB_URI}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}
+      # Server-managed key for the shared vault. Set once, then leave it alone:
+      # rotating it makes existing organization secret versions unreadable.
+      - LOCKKEEP_KEK=${LOCKKEEP_KEK}
+    labels:
+      - "traefik.http.routers.lockkeep-org-api.rule=Host(`api.lockkeep.localhost`) && PathPrefix(`/api/orgs`)"
+      - "traefik.http.services.lockkeep-org-api.loadbalancer.server.port=8000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8000/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - lockkeep-network
+
+networks:
+  lockkeep-network:
+    external: true
