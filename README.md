@@ -244,6 +244,30 @@ All routes require a bearer token.
 | `npm run typecheck` | Type-check every npm workspace |
 | `cd lockkeep-backend && go test ./...` | Run backend tests |
 
+### Make targets
+
+The root `Makefile` wraps the common workflows. Run `make help` for the full
+list.
+
+| Command | Description |
+|---|---|
+| `make env` | Create `lockkeep-backend/.env` from the example if missing |
+| `make install` | Install npm and Go dependencies |
+| `make start-personal-api` | Start only the personal API |
+| `make start-org-api` | Start only the organizations API |
+| `make start-personal` | Start only the personal web app |
+| `make start-org` | Start only the organizations web app |
+| `make start-backend` | Start both APIs together |
+| `make start` | Start both APIs and both web apps |
+| `make start-all` | Start everything, including the extension |
+| `make test` | Run Go tests and type-check every npm workspace |
+| `make test-auth` | Run one Go test package |
+| `make check` | Format check, `go vet`, and all tests |
+| `make build` | Build all Go packages, apps, and the extension |
+| `make clean` | Remove build artifacts |
+
+Ports can be overridden: `make start PERSONAL_API_PORT=9000 ORG_API_PORT=9001`.
+
 ---
 
 ## Deployment
