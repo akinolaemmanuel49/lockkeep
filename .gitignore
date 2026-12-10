@@ -12,6 +12,8 @@ node_modules/
 **/.wxt/
 **/*.tsbuildinfo
 
+.vscode
+
 # Go build artifacts
 /lockkeep-backend/personal-api
 /lockkeep-backend/org-api
