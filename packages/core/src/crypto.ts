@@ -36,6 +36,7 @@ export function generateSaltHex(): string {
 export async function deriveKeys(
   password: string,
   params: KDFParams,
+  opts?: { extractable?: boolean },
 ): Promise<DerivedKeys> {
   if (!params.salt) {
     throw new Error("KDF salt is missing");
@@ -56,7 +57,7 @@ export async function deriveKeys(
     "raw",
     enc,
     { name: "AES-GCM", length: 256 },
-    false,
+    opts?.extractable ?? false,
     ["encrypt", "decrypt"],
   );
   const verificationHash = bytesToHex(sha256(verify));
@@ -66,6 +67,31 @@ export async function deriveKeys(
   verify.fill(0);
 
   return { encryptionKey, verificationHash };
+}
+
+/** Export an extractable AES-GCM vault key to hex for RAM-only session storage. */
+export async function exportVaultKey(key: CryptoKey): Promise<string> {
+  const raw = await crypto.subtle.exportKey("raw", key);
+  return bytesToHex(new Uint8Array(raw));
+}
+
+/** Import a hex-encoded AES-GCM vault key back into a CryptoKey. */
+export async function importVaultKey(
+  hex: string,
+  extractable = false,
+): Promise<CryptoKey> {
+  const bytes = hexToBytes(hex);
+  try {
+    return await crypto.subtle.importKey(
+      "raw",
+      bytes,
+      { name: "AES-GCM", length: 256 },
+      extractable,
+      ["encrypt", "decrypt"],
+    );
+  } finally {
+    bytes.fill(0);
+  }
 }
 
 export async function encryptString(
