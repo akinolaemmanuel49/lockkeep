@@ -184,6 +184,9 @@ export interface Project {
   updatedAt: string;
 }
 
+export type KeyKind = "secret" | "env";
+export type TokenScope = "read" | "write";
+
 export interface SecretPath {
   id: string;
   organizationId: string;
@@ -191,6 +194,7 @@ export interface SecretPath {
   path: string;
   currentVersion: number;
   latestVersion: number;
+  keyTypes?: Record<string, KeyKind>;
   metadata?: Record<string, unknown>;
   createdBy: string;
   updatedBy?: string;
@@ -205,9 +209,60 @@ export interface SecretView {
   currentVersion: number;
   latestVersion: number;
   data: Record<string, unknown>;
+  keyTypes?: Record<string, KeyKind>;
   metadata?: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ServiceToken {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  name: string;
+  prefix: string;
+  scope: TokenScope;
+  pathPrefixes?: string[];
+  expiresAt?: string;
+  lastUsedAt?: string;
+  revokedAt?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface CreatedServiceToken {
+  token: ServiceToken;
+  plaintext: string;
+}
+
+export interface SyncTarget {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  name: string;
+  provider: string;
+  pathPrefix: string;
+  repo: string;
+  environment?: string;
+  autoSync: boolean;
+  pruneRemoved: boolean;
+  syncedSecretKeys?: string[];
+  syncedVarKeys?: string[];
+  lastSyncedAt?: string;
+  lastStatus?: string;
+  lastError?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SyncResult {
+  secretsUpserted: number;
+  varsUpserted: number;
+  secretsDeleted: number;
+  varsDeleted: number;
+  syncedSecretKeys: string[];
+  syncedVarKeys: string[];
 }
 
 export interface SecretVersionInfo {
