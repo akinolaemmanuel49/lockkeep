@@ -1,0 +1,74 @@
+name: LockKeep CI Demo
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  # 1. Pull env vars & secrets dynamically at job runtime via ./ci/github-action.
+  pull-at-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Load LockKeep env vars & secrets
+        uses: ./ci/github-action
+        with:
+          api-url: ${{ vars.LOCKKEEP_ORG_API_URL }}
+          token: ${{ secrets.LOCKKEEP_SERVICE_TOKEN }}
+          prefix: prod/ci-demo
+          fail-on-empty: "true"
+
+      - name: Validate runtime configuration (secrets remain masked)
+        run: npm --prefix examples/ci-demo run check
+
+      - name: Run demo app tests
+        run: npm --prefix examples/ci-demo test
+
+  # 2. Consume vars/secrets pushed ahead of time by LockKeep's GitHub Actions Sync.
+  pushed-by-lockkeep-sync:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      APP_ENV: ${{ vars.APP_ENV }}
+      FEATURE_FLAG_BETA: ${{ vars.FEATURE_FLAG_BETA }}
+      RELEASE_SHA: ${{ vars.RELEASE_SHA }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      API_SIGNING_KEY: ${{ secrets.API_SIGNING_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate synced configuration
+        run: npm --prefix examples/ci-demo run check
+
+  # 3. Optional write-back from CI using a write-scoped service token.
+  record-release-metadata:
+    needs: [pull-at-runtime]
+    runs-on: ubuntu-latest
+    if: vars.LOCKKEEP_WRITE_ENABLED == 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+
+      - name: Write RELEASE_SHA back to LockKeep
+        env:
+          LOCKKEEP_API_URL: ${{ vars.LOCKKEEP_ORG_API_URL }}
+          LOCKKEEP_TOKEN: ${{ secrets.LOCKKEEP_WRITE_TOKEN }}
+        run: |
+          cd lockkeep-backend
+          go run ./cmd/lockkeep-ci set \
+            --path prod/ci-demo \
+            --env "RELEASE_SHA=${GITHUB_SHA}" \
+            --merge
