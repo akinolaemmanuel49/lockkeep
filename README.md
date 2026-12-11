@@ -23,10 +23,14 @@ read the current version.
 │   ├── personal/            React web app for the personal vault
 │   ├── personal-extension/  WXT + React MV3 browser extension
 │   └── org/                 React web app for organizations
+├── ci/
+│   └── github-action/       Composite GitHub Action to pull CI secrets
+├── examples/
+│   └── ci-demo/             Zero-dependency demo app & CI test harness
 ├── packages/
 │   ├── core/                Shared types, crypto, and API clients
 │   └── ui/                  Design tokens, icons, and React primitives
-├── lockkeep-backend/        Go services (personal-api and org-api)
+├── lockkeep-backend/        Go services (personal-api, org-api, lockkeep-ci)
 └── infra/                   Docker Compose deployment
 ```
 
