@@ -33,7 +33,7 @@ jobs:
   # 2. Consume vars/secrets pushed ahead of time by LockKeep's GitHub Actions Sync.
   pushed-by-lockkeep-sync:
     runs-on: ubuntu-latest
-    environment: production
+    environment: example:ci
     env:
       APP_ENV: ${{ vars.APP_ENV }}
       FEATURE_FLAG_BETA: ${{ vars.FEATURE_FLAG_BETA }}
