@@ -167,20 +167,41 @@ type Project struct {
 	UpdatedAt      time.Time     `bson:"updated_at" json:"updatedAt"`
 }
 
+// KeyKind distinguishes plain environment variables from masked secrets inside
+// a SecretPath. Empty or unknown values default to KeyKindSecret.
+type KeyKind string
+
+const (
+	KeyKindSecret KeyKind = "secret"
+	KeyKindEnv    KeyKind = "env"
+)
+
+func (k KeyKind) Valid() bool {
+	return k == KeyKindSecret || k == KeyKindEnv
+}
+
+func NormalizeKeyKind(k KeyKind) KeyKind {
+	if k == KeyKindEnv {
+		return KeyKindEnv
+	}
+	return KeyKindSecret
+}
+
 // SecretPath is the current pointer for a HashiCorp-KV-style secret path.
 // Values live in SecretVersion documents so history is preserved.
 type SecretPath struct {
-	ID             bson.ObjectID  `bson:"_id,omitempty" json:"id"`
-	OrganizationID bson.ObjectID  `bson:"organization_id" json:"organizationId"`
-	ProjectID      bson.ObjectID  `bson:"project_id" json:"projectId"`
-	Path           string         `bson:"path" json:"path"`
-	CurrentVersion int            `bson:"current_version" json:"currentVersion"`
-	LatestVersion  int            `bson:"latest_version" json:"latestVersion"`
-	Metadata       bson.M         `bson:"metadata,omitempty" json:"metadata,omitempty"`
-	CreatedBy      bson.ObjectID  `bson:"created_by" json:"createdBy"`
-	UpdatedBy      *bson.ObjectID `bson:"updated_by,omitempty" json:"updatedBy,omitempty"`
-	CreatedAt      time.Time      `bson:"created_at" json:"createdAt"`
-	UpdatedAt      time.Time      `bson:"updated_at" json:"updatedAt"`
+	ID             bson.ObjectID      `bson:"_id,omitempty" json:"id"`
+	OrganizationID bson.ObjectID      `bson:"organization_id" json:"organizationId"`
+	ProjectID      bson.ObjectID      `bson:"project_id" json:"projectId"`
+	Path           string             `bson:"path" json:"path"`
+	CurrentVersion int                `bson:"current_version" json:"currentVersion"`
+	LatestVersion  int                `bson:"latest_version" json:"latestVersion"`
+	KeyTypes       map[string]KeyKind `bson:"key_types,omitempty" json:"keyTypes,omitempty"`
+	Metadata       bson.M             `bson:"metadata,omitempty" json:"metadata,omitempty"`
+	CreatedBy      bson.ObjectID      `bson:"created_by" json:"createdBy"`
+	UpdatedBy      *bson.ObjectID     `bson:"updated_by,omitempty" json:"updatedBy,omitempty"`
+	CreatedAt      time.Time          `bson:"created_at" json:"createdAt"`
+	UpdatedAt      time.Time          `bson:"updated_at" json:"updatedAt"`
 }
 
 type SecretVersion struct {
@@ -196,6 +217,60 @@ type SecretVersion struct {
 	CreatedBy      bson.ObjectID `bson:"created_by" json:"createdBy"`
 	CreatedAt      time.Time     `bson:"created_at" json:"createdAt"`
 	Destroyed      bool          `bson:"destroyed" json:"destroyed"`
+}
+
+type TokenScope string
+
+const (
+	TokenScopeRead  TokenScope = "read"
+	TokenScopeWrite TokenScope = "write"
+)
+
+func (s TokenScope) Valid() bool {
+	return s == TokenScopeRead || s == TokenScopeWrite
+}
+
+// ServiceToken authenticates CI/CD jobs against a single project. Only the
+// SHA-256 hash is stored; the raw token (lk_svc_...) is returned once at creation.
+type ServiceToken struct {
+	ID             bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	OrganizationID bson.ObjectID `bson:"organization_id" json:"organizationId"`
+	ProjectID      bson.ObjectID `bson:"project_id" json:"projectId"`
+	Name           string        `bson:"name" json:"name"`
+	Prefix         string        `bson:"prefix" json:"prefix"`
+	TokenHash      string        `bson:"token_hash" json:"-"`
+	Scope          TokenScope    `bson:"scope" json:"scope"`
+	PathPrefixes   []string      `bson:"path_prefixes,omitempty" json:"pathPrefixes,omitempty"`
+	ExpiresAt      *time.Time    `bson:"expires_at,omitempty" json:"expiresAt,omitempty"`
+	LastUsedAt     *time.Time    `bson:"last_used_at,omitempty" json:"lastUsedAt,omitempty"`
+	RevokedAt      *time.Time    `bson:"revoked_at,omitempty" json:"revokedAt,omitempty"`
+	CreatedBy      bson.ObjectID `bson:"created_by" json:"createdBy"`
+	CreatedAt      time.Time     `bson:"created_at" json:"createdAt"`
+}
+
+// SyncTarget configures one-way push/sync from a project path prefix into an
+// external CI provider (e.g. GitHub Actions).
+type SyncTarget struct {
+	ID                   bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	OrganizationID       bson.ObjectID `bson:"organization_id" json:"organizationId"`
+	ProjectID            bson.ObjectID `bson:"project_id" json:"projectId"`
+	Name                 string        `bson:"name" json:"name"`
+	Provider             string        `bson:"provider" json:"provider"`
+	PathPrefix           string        `bson:"path_prefix" json:"pathPrefix"`
+	Repo                 string        `bson:"repo" json:"repo"`
+	Environment          string        `bson:"environment,omitempty" json:"environment,omitempty"`
+	CredentialCiphertext []byte        `bson:"credential_ciphertext" json:"-"`
+	CredentialNonce      []byte        `bson:"credential_nonce" json:"-"`
+	AutoSync             bool          `bson:"auto_sync" json:"autoSync"`
+	PruneRemoved         bool          `bson:"prune_removed" json:"pruneRemoved"`
+	SyncedSecretKeys     []string      `bson:"synced_secret_keys,omitempty" json:"syncedSecretKeys,omitempty"`
+	SyncedVarKeys        []string      `bson:"synced_var_keys,omitempty" json:"syncedVarKeys,omitempty"`
+	LastSyncedAt         *time.Time    `bson:"last_synced_at,omitempty" json:"lastSyncedAt,omitempty"`
+	LastStatus           string        `bson:"last_status,omitempty" json:"lastStatus,omitempty"`
+	LastError            string        `bson:"last_error,omitempty" json:"lastError,omitempty"`
+	CreatedBy            bson.ObjectID `bson:"created_by" json:"createdBy"`
+	CreatedAt            time.Time     `bson:"created_at" json:"createdAt"`
+	UpdatedAt            time.Time     `bson:"updated_at" json:"updatedAt"`
 }
 
 type AuditEvent struct {
