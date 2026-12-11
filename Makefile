@@ -130,7 +130,7 @@ test-extension: ## Type-check the extension
 
 # ─── Build and quality ────────────────────────────────────────────────────
 
-.PHONY: build build-backend build-personal-api build-org-api \
+.PHONY: build build-backend build-personal-api build-org-api build-ci-cli \
 	build-apps build-personal build-org build-extension \
 	fmt fmt-check vet check
 
@@ -144,6 +144,9 @@ build-personal-api: ## Build the personal API binary
 
 build-org-api: ## Build the organizations API binary
 	cd $(BACKEND_DIR) && go build -o org-api ./cmd/org-api
+
+build-ci-cli: ## Build the lockkeep-ci CLI binary
+	cd $(BACKEND_DIR) && go build -o lockkeep-ci ./cmd/lockkeep-ci
 
 build-apps: ## Build all npm workspaces
 	npm run build --workspaces --if-present
@@ -207,7 +210,7 @@ docker-logs: ## Follow Docker Compose logs
 clean: clean-backend clean-apps ## Remove build artifacts
 
 clean-backend: ## Remove Go build artifacts
-	cd $(BACKEND_DIR) && go clean ./... && rm -f personal-api org-api
+	cd $(BACKEND_DIR) && go clean ./... && rm -f personal-api org-api lockkeep-ci
 
 clean-apps: ## Remove frontend build artifacts
 	rm -rf apps/personal/dist apps/org/dist \

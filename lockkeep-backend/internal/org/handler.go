@@ -338,8 +338,10 @@ func profile(c *gin.Context) (bson.ObjectID, bool) {
 
 func fail(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, ErrOrgNotFound), errors.Is(err, ErrProjectNotFound), errors.Is(err, ErrSecretNotFound), errors.Is(err, ErrProfileNotFound):
+	case errors.Is(err, ErrOrgNotFound), errors.Is(err, ErrProjectNotFound), errors.Is(err, ErrSecretNotFound), errors.Is(err, ErrProfileNotFound), errors.Is(err, ErrTokenNotFound), errors.Is(err, ErrSyncTargetNotFound):
 		httpapi.Fail(c, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, ErrUnauthorizedToken):
+		httpapi.Fail(c, http.StatusUnauthorized, "unauthorized", err.Error())
 	case errors.Is(err, ErrForbidden):
 		httpapi.Fail(c, http.StatusForbidden, "forbidden", err.Error())
 	case errors.Is(err, ErrConflict):

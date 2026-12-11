@@ -25,6 +25,8 @@ type Store struct {
 	Projects       mongo.Collection[domain.Project, bson.ObjectID]
 	SecretPaths    mongo.Collection[domain.SecretPath, bson.ObjectID]
 	SecretVersions mongo.Collection[domain.SecretVersion, bson.ObjectID]
+	ServiceTokens  mongo.Collection[domain.ServiceToken, bson.ObjectID]
+	SyncTargets    mongo.Collection[domain.SyncTarget, bson.ObjectID]
 	AuditEvents    mongo.Collection[domain.AuditEvent, bson.ObjectID]
 
 	db *driver.Database
@@ -41,6 +43,8 @@ func New(db *driver.Database) *Store {
 		Projects:       mongo.NewCollection[domain.Project, bson.ObjectID](db, "org_projects"),
 		SecretPaths:    mongo.NewCollection[domain.SecretPath, bson.ObjectID](db, "org_secret_paths"),
 		SecretVersions: mongo.NewCollection[domain.SecretVersion, bson.ObjectID](db, "org_secret_versions"),
+		ServiceTokens:  mongo.NewCollection[domain.ServiceToken, bson.ObjectID](db, "org_service_tokens"),
+		SyncTargets:    mongo.NewCollection[domain.SyncTarget, bson.ObjectID](db, "org_sync_targets"),
 		AuditEvents:    mongo.NewCollection[domain.AuditEvent, bson.ObjectID](db, "org_audit_events"),
 		db:             db,
 	}
@@ -64,6 +68,9 @@ func (s *Store) EnsureIndexes(ctx context.Context) error {
 		{s.Projects, []string{"organization_id", "slug"}, true},
 		{s.SecretPaths, []string{"project_id", "path"}, true},
 		{s.SecretVersions, []string{"secret_path_id", "version"}, true},
+		{s.ServiceTokens, []string{"token_hash"}, true},
+		{s.ServiceTokens, []string{"project_id", "created_at"}, false},
+		{s.SyncTargets, []string{"project_id", "created_at"}, false},
 		{s.AuditEvents, []string{"organization_id", "created_at"}, false},
 	}
 	for _, idx := range indexes {
@@ -476,6 +483,100 @@ func (s *Store) ListSecretVersions(ctx context.Context, pathID bson.ObjectID) ([
 		return nil, err
 	}
 	return res.Data, nil
+}
+
+// ─── Service tokens & CI sync targets ─────────────────────────────────────
+
+func (s *Store) CreateServiceToken(ctx context.Context, t *domain.ServiceToken) error {
+	return s.ServiceTokens.Create(ctx, *t)
+}
+
+func (s *Store) ListServiceTokensByProject(ctx context.Context, projectID bson.ObjectID) ([]domain.ServiceToken, error) {
+	res, err := s.ServiceTokens.FindMany(ctx,
+		mongo.Query{Filter: bson.M{"project_id": projectID}},
+		[]mongo.SortField{{Field: "created_at", Order: mongo.Descending}},
+		mongo.Page{},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return res.Data, nil
+}
+
+func (s *Store) FindServiceTokenByHash(ctx context.Context, hash string) (*domain.ServiceToken, error) {
+	t, err := s.ServiceTokens.FindOne(ctx, mongo.Query{Filter: bson.M{"token_hash": hash}})
+	if err != nil {
+		if errors.Is(err, mongo.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &t, nil
+}
+
+func (s *Store) FindServiceTokenByID(ctx context.Context, id, projectID bson.ObjectID) (*domain.ServiceToken, error) {
+	t, err := s.ServiceTokens.FindOne(ctx, mongo.Query{Filter: bson.M{"_id": id, "project_id": projectID}})
+	if err != nil {
+		if errors.Is(err, mongo.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &t, nil
+}
+
+func (s *Store) RevokeServiceToken(ctx context.Context, id bson.ObjectID, at time.Time) error {
+	_, err := s.ServiceTokens.UpdateByID(ctx, id, mongo.Update{Set: bson.M{"revoked_at": at}})
+	return err
+}
+
+func (s *Store) TouchServiceToken(ctx context.Context, id bson.ObjectID, at time.Time) error {
+	_, err := s.ServiceTokens.UpdateByID(ctx, id, mongo.Update{Set: bson.M{"last_used_at": at}})
+	return err
+}
+
+func (s *Store) DeleteServiceTokensByProject(ctx context.Context, projectID bson.ObjectID) (int64, error) {
+	return s.ServiceTokens.DeleteMany(ctx, mongo.Query{Filter: bson.M{"project_id": projectID}})
+}
+
+func (s *Store) CreateSyncTarget(ctx context.Context, t *domain.SyncTarget) error {
+	return s.SyncTargets.Create(ctx, *t)
+}
+
+func (s *Store) ListSyncTargetsByProject(ctx context.Context, projectID bson.ObjectID) ([]domain.SyncTarget, error) {
+	res, err := s.SyncTargets.FindMany(ctx,
+		mongo.Query{Filter: bson.M{"project_id": projectID}},
+		[]mongo.SortField{{Field: "created_at", Order: mongo.Descending}},
+		mongo.Page{},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return res.Data, nil
+}
+
+func (s *Store) FindSyncTargetByID(ctx context.Context, id, projectID bson.ObjectID) (*domain.SyncTarget, error) {
+	t, err := s.SyncTargets.FindOne(ctx, mongo.Query{Filter: bson.M{"_id": id, "project_id": projectID}})
+	if err != nil {
+		if errors.Is(err, mongo.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &t, nil
+}
+
+func (s *Store) UpdateSyncTarget(ctx context.Context, id bson.ObjectID, set bson.M) error {
+	_, err := s.SyncTargets.UpdateByID(ctx, id, mongo.Update{Set: set})
+	return err
+}
+
+func (s *Store) DeleteSyncTarget(ctx context.Context, id bson.ObjectID) error {
+	return s.SyncTargets.DeleteByID(ctx, id)
+}
+
+func (s *Store) DeleteSyncTargetsByProject(ctx context.Context, projectID bson.ObjectID) (int64, error) {
+	return s.SyncTargets.DeleteMany(ctx, mongo.Query{Filter: bson.M{"project_id": projectID}})
 }
 
 // ─── Audit ────────────────────────────────────────────────────────────────

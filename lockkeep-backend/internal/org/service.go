@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/cisync"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/domain"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/seal"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/store"
@@ -18,14 +19,17 @@ import (
 )
 
 var (
-	ErrOrgNotFound     = errors.New("organization not found")
-	ErrProjectNotFound = errors.New("project not found")
-	ErrSecretNotFound  = errors.New("secret not found")
-	ErrProfileNotFound = errors.New("no account found for that email")
-	ErrForbidden       = errors.New("insufficient role for this action")
-	ErrConflict        = errors.New("already exists")
-	ErrInvalidInput    = errors.New("invalid input")
-	ErrOwnerImmutable  = errors.New("the organization owner cannot be changed here")
+	ErrOrgNotFound        = errors.New("organization not found")
+	ErrProjectNotFound    = errors.New("project not found")
+	ErrSecretNotFound     = errors.New("secret not found")
+	ErrProfileNotFound    = errors.New("no account found for that email")
+	ErrTokenNotFound      = errors.New("service token not found")
+	ErrSyncTargetNotFound = errors.New("sync target not found")
+	ErrUnauthorizedToken  = errors.New("invalid or expired service token")
+	ErrForbidden          = errors.New("insufficient role for this action")
+	ErrConflict           = errors.New("already exists")
+	ErrInvalidInput       = errors.New("invalid input")
+	ErrOwnerImmutable     = errors.New("the organization owner cannot be changed here")
 )
 
 var (
@@ -34,12 +38,19 @@ var (
 )
 
 type Service struct {
-	store  *store.Store
-	sealer *seal.Sealer
+	store         *store.Store
+	sealer        *seal.Sealer
+	syncProviders map[string]cisync.Provider
 }
 
 func NewService(s *store.Store, sealer *seal.Sealer) *Service {
-	return &Service{store: s, sealer: sealer}
+	return &Service{
+		store:  s,
+		sealer: sealer,
+		syncProviders: map[string]cisync.Provider{
+			"github": cisync.NewGitHubProvider(),
+		},
+	}
 }
 
 // ─── DTOs ─────────────────────────────────────────────────────────────────
@@ -59,15 +70,16 @@ type MemberView struct {
 }
 
 type SecretView struct {
-	ID             string         `json:"id"`
-	Path           string         `json:"path"`
-	Version        int            `json:"version"`
-	CurrentVersion int            `json:"currentVersion"`
-	LatestVersion  int            `json:"latestVersion"`
-	Data           map[string]any `json:"data"`
-	Metadata       bson.M         `json:"metadata,omitempty"`
-	CreatedAt      time.Time      `json:"createdAt"`
-	UpdatedAt      time.Time      `json:"updatedAt"`
+	ID             string                    `json:"id"`
+	Path           string                    `json:"path"`
+	Version        int                       `json:"version"`
+	CurrentVersion int                       `json:"currentVersion"`
+	LatestVersion  int                       `json:"latestVersion"`
+	Data           map[string]any            `json:"data"`
+	KeyTypes       map[string]domain.KeyKind `json:"keyTypes,omitempty"`
+	Metadata       bson.M                    `json:"metadata,omitempty"`
+	CreatedAt      time.Time                 `json:"createdAt"`
+	UpdatedAt      time.Time                 `json:"updatedAt"`
 }
 
 type VersionView struct {
@@ -520,6 +532,8 @@ func (s *Service) DeleteProject(ctx context.Context, profileID bson.ObjectID, or
 	}
 	_, _ = s.store.DeleteSecretVersionsByProject(ctx, p.ID)
 	_, _ = s.store.DeleteSecretPathsByProject(ctx, p.ID)
+	_, _ = s.store.DeleteServiceTokensByProject(ctx, p.ID)
+	_, _ = s.store.DeleteSyncTargetsByProject(ctx, p.ID)
 	if err := s.store.DeleteProject(ctx, p.ID); err != nil {
 		return err
 	}
@@ -552,9 +566,10 @@ func (s *Service) ListSecrets(ctx context.Context, profileID bson.ObjectID, orgS
 }
 
 type SecretInput struct {
-	Path     string         `json:"path"`
-	Data     map[string]any `json:"data"`
-	Metadata bson.M         `json:"metadata"`
+	Path     string                    `json:"path"`
+	Data     map[string]any            `json:"data"`
+	KeyTypes map[string]domain.KeyKind `json:"keyTypes"`
+	Metadata bson.M                    `json:"metadata"`
 }
 
 func (s *Service) CreateSecret(ctx context.Context, profileID bson.ObjectID, orgSlug, projectSlug string, in SecretInput) (*SecretView, error) {
@@ -588,6 +603,7 @@ func (s *Service) CreateSecret(ctx context.Context, profileID bson.ObjectID, org
 		Path:           in.Path,
 		CurrentVersion: 1,
 		LatestVersion:  1,
+		KeyTypes:       normalizeKeyTypes(in.Data, in.KeyTypes),
 		Metadata:       in.Metadata,
 		CreatedBy:      profileID,
 		CreatedAt:      now,
@@ -601,6 +617,7 @@ func (s *Service) CreateSecret(ctx context.Context, profileID bson.ObjectID, org
 		return nil, err
 	}
 	s.audit(ctx, &org.ID, &profileID, "secret.write", "secret_path", path.ID.Hex(), bson.M{"path": in.Path, "version": 1})
+	s.triggerAutoSync(org, p, path.Path)
 	return s.view(ctx, path, 1, in.Data, in.Metadata)
 }
 
@@ -675,7 +692,18 @@ func (s *Service) UpdateSecret(ctx context.Context, profileID bson.ObjectID, org
 	if err := s.writeVersion(ctx, pathDoc, next, in.Data, profileID); err != nil {
 		return nil, err
 	}
-	set := bson.M{"current_version": next, "latest_version": next, "updated_by": profileID}
+	ktSource := pathDoc.KeyTypes
+	if in.KeyTypes != nil {
+		ktSource = in.KeyTypes
+	}
+	normalizedKT := normalizeKeyTypes(in.Data, ktSource)
+	set := bson.M{
+		"current_version": next,
+		"latest_version":  next,
+		"key_types":       normalizedKT,
+		"updated_by":      profileID,
+	}
+	pathDoc.KeyTypes = normalizedKT
 	if in.Metadata != nil {
 		set["metadata"] = in.Metadata
 		pathDoc.Metadata = in.Metadata
@@ -687,6 +715,7 @@ func (s *Service) UpdateSecret(ctx context.Context, profileID bson.ObjectID, org
 	pathDoc.LatestVersion = next
 	pathDoc.UpdatedAt = time.Now()
 	s.audit(ctx, &org.ID, &profileID, "secret.write", "secret_path", pathDoc.ID.Hex(), bson.M{"path": pathDoc.Path, "version": next})
+	s.triggerAutoSync(org, p, pathDoc.Path)
 	return s.view(ctx, pathDoc, next, in.Data, pathDoc.Metadata)
 }
 
@@ -718,6 +747,7 @@ func (s *Service) DeleteSecret(ctx context.Context, profileID bson.ObjectID, org
 		return err
 	}
 	s.audit(ctx, &org.ID, &profileID, "secret.delete", "secret_path", pathDoc.ID.Hex(), bson.M{"path": pathDoc.Path})
+	s.triggerAutoSync(org, p, pathDoc.Path)
 	return nil
 }
 
@@ -816,7 +846,8 @@ func (s *Service) view(_ context.Context, path *domain.SecretPath, version int, 
 	return &SecretView{
 		ID: path.ID.Hex(), Path: path.Path, Version: version,
 		CurrentVersion: path.CurrentVersion, LatestVersion: path.LatestVersion,
-		Data: data, Metadata: metadata, CreatedAt: path.CreatedAt, UpdatedAt: path.UpdatedAt,
+		Data: data, KeyTypes: normalizeKeyTypes(data, path.KeyTypes), Metadata: metadata,
+		CreatedAt: path.CreatedAt, UpdatedAt: path.UpdatedAt,
 	}, nil
 }
 

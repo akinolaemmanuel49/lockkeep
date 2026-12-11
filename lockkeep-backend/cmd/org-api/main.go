@@ -76,7 +76,23 @@ func main() {
 		v1.DELETE("/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID", handler.DeleteSecret)
 		v1.GET("/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/versions", handler.ListVersions)
 
+		v1.GET("/orgs/:orgSlug/projects/:projectSlug/tokens", handler.ListServiceTokens)
+		v1.POST("/orgs/:orgSlug/projects/:projectSlug/tokens", handler.CreateServiceToken)
+		v1.DELETE("/orgs/:orgSlug/projects/:projectSlug/tokens/:tokenID", handler.RevokeServiceToken)
+
+		v1.GET("/orgs/:orgSlug/projects/:projectSlug/sync-targets", handler.ListSyncTargets)
+		v1.POST("/orgs/:orgSlug/projects/:projectSlug/sync-targets", handler.CreateSyncTarget)
+		v1.PATCH("/orgs/:orgSlug/projects/:projectSlug/sync-targets/:targetID", handler.UpdateSyncTarget)
+		v1.DELETE("/orgs/:orgSlug/projects/:projectSlug/sync-targets/:targetID", handler.DeleteSyncTarget)
+		v1.POST("/orgs/:orgSlug/projects/:projectSlug/sync-targets/:targetID/sync", handler.RunSyncTarget)
+
 		v1.GET("/orgs/:orgSlug/audit", handler.ListAudit)
+	}
+
+	ci := r.Group("/api/orgs/v1/ci")
+	{
+		ci.GET("/secrets", handler.CIExportSecrets)
+		ci.PUT("/secrets", handler.CISetSecret)
 	}
 
 	log.Printf("org-api listening on :%s", cfg.Port)

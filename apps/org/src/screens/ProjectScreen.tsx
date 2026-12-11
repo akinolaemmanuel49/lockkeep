@@ -24,6 +24,7 @@ import {
   canWriteSecrets,
   errorMessage,
   roleAtLeast,
+  type KeyKind,
   type Project,
   type SecretPath,
   type SecretVersionInfo,
@@ -31,27 +32,40 @@ import {
 } from "@lockkeep/core";
 import { clients } from "../api";
 import { useOrgs } from "../orgs";
+import { ProjectCISection } from "./ProjectCISection";
 
 interface KV {
   key: string;
   value: string;
+  kind: KeyKind;
 }
 
-function toRows(data: Record<string, unknown>): KV[] {
+function toRows(
+  data: Record<string, unknown>,
+  keyTypes?: Record<string, KeyKind>,
+): KV[] {
   const rows = Object.entries(data).map(([key, value]) => ({
     key,
     value: typeof value === "string" ? value : JSON.stringify(value, null, 2),
+    kind: (keyTypes?.[key] === "env" ? "env" : "secret") as KeyKind,
   }));
-  return rows.length ? rows : [{ key: "", value: "" }];
+  return rows.length ? rows : [{ key: "", value: "", kind: "secret" }];
 }
 
-function fromRows(rows: KV[]): Record<string, unknown> {
+function fromRows(rows: KV[]): {
+  data: Record<string, unknown>;
+  keyTypes: Record<string, KeyKind>;
+} {
   const data: Record<string, unknown> = {};
+  const keyTypes: Record<string, KeyKind> = {};
   for (const row of rows) {
     const key = row.key.trim();
-    if (key) data[key] = row.value;
+    if (key) {
+      data[key] = row.value;
+      keyTypes[key] = row.kind;
+    }
   }
-  return data;
+  return { data, keyTypes };
 }
 
 export function ProjectScreen({
@@ -82,6 +96,7 @@ export function ProjectScreen({
   const [editing, setEditing] = useState<SecretView | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SecretPath | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [tab, setTab] = useState<"secrets" | "ci">("secrets");
   const [editProject, setEditProject] = useState(false);
   const [deleteProject, setDeleteProject] = useState(false);
 
@@ -275,6 +290,30 @@ export function ProjectScreen({
         </Banner>
       )}
 
+      {canManage && (
+        <div className="row" style={{ gap: 8 }}>
+          <Button
+            size="sm"
+            variant={tab === "secrets" ? "primary" : "ghost"}
+            icon="key"
+            onClick={() => setTab("secrets")}
+          >
+            Secrets
+          </Button>
+          <Button
+            size="sm"
+            variant={tab === "ci" ? "primary" : "ghost"}
+            icon="terminal"
+            onClick={() => setTab("ci")}
+          >
+            CI &amp; Sync
+          </Button>
+        </div>
+      )}
+
+      {tab === "ci" && canManage ? (
+        <ProjectCISection orgSlug={slug} project={project} />
+      ) : (
       <div
         style={{
           display: "grid",
@@ -466,7 +505,12 @@ export function ProjectScreen({
                       <div className="small muted">This version has no data.</div>
                     ) : (
                       Object.entries(detail.data).map(([key, value]) => (
-                        <SecretValue key={key} name={key} value={value} />
+                        <SecretValue
+                          key={key}
+                          name={key}
+                          value={value}
+                          kind={detail.keyTypes?.[key] === "env" ? "env" : "secret"}
+                        />
                       ))
                     )}
                   </div>
@@ -528,6 +572,7 @@ export function ProjectScreen({
           ) : null}
         </div>
       </div>
+      )}
 
       <SecretDialog
         open={createOpen || editing !== null}
@@ -606,14 +651,28 @@ export function ProjectScreen({
   );
 }
 
-function SecretValue({ name, value }: { name: string; value: unknown }) {
-  const [visible, setVisible] = useState(false);
+function SecretValue({
+  name,
+  value,
+  kind,
+}: {
+  name: string;
+  value: unknown;
+  kind: KeyKind;
+}) {
+  const isEnv = kind === "env";
+  const [visible, setVisible] = useState(isEnv);
   const text =
     typeof value === "string" ? value : JSON.stringify(value, null, 2);
   const masked = "•".repeat(Math.min(text.length || 1, 28));
   return (
     <div className="field-block">
-      <span className="k mono">{name}</span>
+      <div className="row" style={{ gap: 6 }}>
+        <span className="k mono">{name}</span>
+        <Badge tone={isEnv ? "accent" : "neutral"}>
+          {isEnv ? "Env" : "Secret"}
+        </Badge>
+      </div>
       <div className="row" style={{ alignItems: "flex-start" }}>
         <div
           className="secret-value grow"
@@ -621,11 +680,13 @@ function SecretValue({ name, value }: { name: string; value: unknown }) {
         >
           {visible ? text || "—" : masked}
         </div>
-        <IconButton
-          icon={visible ? "eyeOff" : "eye"}
-          label={visible ? `Hide ${name}` : `Reveal ${name}`}
-          onClick={() => setVisible((v) => !v)}
-        />
+        {!isEnv && (
+          <IconButton
+            icon={visible ? "eyeOff" : "eye"}
+            label={visible ? `Hide ${name}` : `Reveal ${name}`}
+            onClick={() => setVisible((v) => !v)}
+          />
+        )}
         <CopyButton value={text} />
       </div>
     </div>
@@ -648,7 +709,9 @@ export function SecretDialog({
   const { current } = useOrgs();
   const slug = current?.organization.slug ?? "";
   const [path, setPath] = useState("");
-  const [rows, setRows] = useState<KV[]>([{ key: "", value: "" }]);
+  const [rows, setRows] = useState<KV[]>([
+    { key: "", value: "", kind: "secret" },
+  ]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -657,10 +720,10 @@ export function SecretDialog({
     setError(null);
     if (editing) {
       setPath(editing.path);
-      setRows(toRows(editing.data));
+      setRows(toRows(editing.data, editing.keyTypes));
     } else {
       setPath("");
-      setRows([{ key: "", value: "" }]);
+      setRows([{ key: "", value: "", kind: "secret" }]);
     }
   }, [open, editing]);
 
@@ -670,7 +733,8 @@ export function SecretDialog({
     );
   };
 
-  const addRow = () => setRows((prev) => [...prev, { key: "", value: "" }]);
+  const addRow = () =>
+    setRows((prev) => [...prev, { key: "", value: "", kind: "secret" }]);
   const removeRow = (index: number) =>
     setRows((prev) =>
       prev.length === 1 ? prev : prev.filter((_, i) => i !== index),
@@ -686,7 +750,7 @@ export function SecretDialog({
       );
       return;
     }
-    const data = fromRows(rows);
+    const { data, keyTypes } = fromRows(rows);
     if (Object.keys(data).length === 0) {
       setError("Add at least one key/value pair.");
       return;
@@ -694,10 +758,14 @@ export function SecretDialog({
     setSaving(true);
     try {
       const saved = editing
-        ? await clients.org.updateSecret(slug, project.slug, editing.id, { data })
+        ? await clients.org.updateSecret(slug, project.slug, editing.id, {
+            data,
+            keyTypes,
+          })
         : await clients.org.createSecret(slug, project.slug, {
             path: cleanPath,
             data,
+            keyTypes,
           });
       onSaved(saved);
       onClose();
@@ -761,7 +829,14 @@ export function SecretDialog({
       </div>
       <div className="stack">
         {rows.map((row, index) => (
-          <div className="kv-row" key={index}>
+          <div
+            className="kv-row"
+            key={index}
+            style={{
+              gridTemplateColumns:
+                "minmax(110px, .8fr) minmax(0, 1.3fr) 104px auto",
+            }}
+          >
             <Input
               className="mono"
               placeholder="key"
@@ -774,6 +849,16 @@ export function SecretDialog({
               value={row.value}
               onChange={(e) => updateRow(index, { value: e.target.value })}
             />
+            <Select
+              aria-label="Key kind"
+              value={row.kind}
+              onChange={(e) =>
+                updateRow(index, { kind: e.target.value as KeyKind })
+              }
+            >
+              <option value="secret">Secret</option>
+              <option value="env">Env var</option>
+            </Select>
             <IconButton
               icon="trash"
               label="Remove field"

@@ -2,7 +2,9 @@ import type {
   Account,
   AuthResult,
   AuditEvent,
+  CreatedServiceToken,
   KDFParams,
+  KeyKind,
   MeResult,
   Member,
   OrgRole,
@@ -13,6 +15,10 @@ import type {
   SecretPath,
   SecretVersionInfo,
   SecretView,
+  ServiceToken,
+  SyncResult,
+  SyncTarget,
+  TokenScope,
   VaultItem,
   VaultItemInput,
 } from "./types";
@@ -438,6 +444,7 @@ export class OrgClient extends HttpClient {
     input: {
       path: string;
       data: Record<string, unknown>;
+      keyTypes?: Record<string, KeyKind>;
       metadata?: Record<string, unknown>;
     },
   ): Promise<SecretView> {
@@ -465,6 +472,7 @@ export class OrgClient extends HttpClient {
     pathId: string,
     input: {
       data: Record<string, unknown>;
+      keyTypes?: Record<string, KeyKind>;
       metadata?: Record<string, unknown>;
     },
   ): Promise<SecretView> {
@@ -501,6 +509,115 @@ export class OrgClient extends HttpClient {
       `/orgs/${encodeURIComponent(slug)}/audit?limit=${limit}`,
     );
     return res.events;
+  }
+
+  async listServiceTokens(
+    slug: string,
+    projectSlug: string,
+  ): Promise<ServiceToken[]> {
+    const res = await this.request<{ tokens: ServiceToken[] }>(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/tokens`,
+    );
+    return res.tokens;
+  }
+
+  createServiceToken(
+    slug: string,
+    projectSlug: string,
+    input: {
+      name: string;
+      scope?: TokenScope;
+      pathPrefixes?: string[];
+      expiresInDays?: number;
+    },
+  ): Promise<CreatedServiceToken> {
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/tokens`,
+      { method: "POST", body: input },
+    );
+  }
+
+  revokeServiceToken(
+    slug: string,
+    projectSlug: string,
+    tokenId: string,
+  ): Promise<void> {
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/tokens/${tokenId}`,
+      { method: "DELETE" },
+    );
+  }
+
+  async listSyncTargets(
+    slug: string,
+    projectSlug: string,
+  ): Promise<SyncTarget[]> {
+    const res = await this.request<{ targets: SyncTarget[] }>(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/sync-targets`,
+    );
+    return res.targets;
+  }
+
+  createSyncTarget(
+    slug: string,
+    projectSlug: string,
+    input: {
+      name: string;
+      provider?: string;
+      pathPrefix?: string;
+      repo: string;
+      environment?: string;
+      token: string;
+      autoSync?: boolean;
+      pruneRemoved?: boolean;
+    },
+  ): Promise<SyncTarget> {
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/sync-targets`,
+      { method: "POST", body: input },
+    );
+  }
+
+  updateSyncTarget(
+    slug: string,
+    projectSlug: string,
+    targetId: string,
+    input: {
+      name?: string;
+      pathPrefix?: string;
+      repo?: string;
+      environment?: string;
+      token?: string;
+      autoSync?: boolean;
+      pruneRemoved?: boolean;
+    },
+  ): Promise<SyncTarget> {
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/sync-targets/${targetId}`,
+      { method: "PATCH", body: input },
+    );
+  }
+
+  deleteSyncTarget(
+    slug: string,
+    projectSlug: string,
+    targetId: string,
+  ): Promise<void> {
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/sync-targets/${targetId}`,
+      { method: "DELETE" },
+    );
+  }
+
+  runSyncTarget(
+    slug: string,
+    projectSlug: string,
+    targetId: string,
+  ): Promise<SyncResult> {
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/sync-targets/${targetId}/sync`,
+      { method: "POST" },
+    );
   }
 }
 
