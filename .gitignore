@@ -17,3 +17,4 @@ node_modules/
 # Go build artifacts
 /lockkeep-backend/personal-api
 /lockkeep-backend/org-api
+/lockkeep-backend/lockkeep-ci

@@ -1,0 +1,71 @@
+name: "LockKeep Secrets & Env"
+description: "Pull environment variables and masked secrets from a LockKeep project into GitHub Actions"
+inputs:
+  api-url:
+    description: "Base LockKeep org API URL (e.g. https://api.example.com/api/orgs/v1)"
+    required: true
+  token:
+    description: "LockKeep project service token (lk_svc_...)"
+    required: true
+  prefix:
+    description: "Optional secret path prefix filter (e.g. prod/api)"
+    required: false
+    default: ""
+  fail-on-empty:
+    description: "Fail the step if zero entries matched"
+    required: false
+    default: "false"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Fetch and export LockKeep env vars & secrets
+      shell: bash
+      env:
+        LOCKKEEP_API_URL: ${{ inputs.api-url }}
+        LOCKKEEP_TOKEN: ${{ inputs.token }}
+        LOCKKEEP_PREFIX: ${{ inputs.prefix }}
+        LOCKKEEP_FAIL_ON_EMPTY: ${{ inputs.fail-on-empty }}
+      run: |
+        set -euo pipefail
+        base_url="${LOCKKEEP_API_URL%/}"
+        endpoint="${base_url}/ci/secrets?format=json"
+        if [[ -n "${LOCKKEEP_PREFIX}" ]]; then
+          encoded_prefix="$(jq -rn --arg p "${LOCKKEEP_PREFIX}" '$p|@uri')"
+          endpoint="${endpoint}&prefix=${encoded_prefix}"
+        fi
+
+        payload="$(curl -fsSL -H "Authorization: Bearer ${LOCKKEEP_TOKEN}" "${endpoint}")"
+        count="$(jq '.entries | length' <<<"${payload}")"
+        if [[ "${LOCKKEEP_FAIL_ON_EMPTY}" == "true" && "${count}" -eq 0 ]]; then
+          echo "::error::LockKeep returned 0 entries for prefix '${LOCKKEEP_PREFIX}'"
+          exit 1
+        fi
+
+        while IFS= read -r item; do
+          key="$(jq -r '.key' <<<"${item}")"
+          kind="$(jq -r '.kind' <<<"${item}")"
+          val="$(jq -r '.value | @base64' <<<"${item}" | base64 --decode)"
+
+          if [[ "${kind}" == "secret" && -n "${val}" ]]; then
+            while IFS= read -r line; do
+              [[ -n "${line}" ]] && echo "::add-mask::${line}"
+            done <<<"${val}"
+          fi
+
+          if [[ "${val}" == *$'\n'* || "${val}" == *$'\r'* ]]; then
+            delim="__LOCKKEEP_EOF_${RANDOM}${RANDOM}__"
+            while [[ "${val}" == *"${delim}"* ]]; do
+              delim="__LOCKKEEP_EOF_${RANDOM}${RANDOM}__"
+            done
+            {
+              printf '%s<<%s\n' "${key}" "${delim}"
+              printf '%s\n' "${val}"
+              printf '%s\n' "${delim}"
+            } >>"${GITHUB_ENV}"
+          else
+            printf '%s=%s\n' "${key}" "${val}" >>"${GITHUB_ENV}"
+          fi
+        done < <(jq -c '.entries[]' <<<"${payload}")
+
+        echo "Exported ${count} LockKeep key(s) to GITHUB_ENV."
