@@ -25,6 +25,8 @@ read the current version.
 │   └── org/                 React web app for organizations
 ├── ci/
 │   └── github-action/       Composite GitHub Action to pull CI secrets
+├── docs/
+│   └── SECRETS-ARCHITECTURE.md  Crypto & secret handling reference
 ├── examples/
 │   └── ci-demo/             Zero-dependency demo app & CI test harness
 ├── packages/
@@ -73,17 +75,31 @@ built from the same Go module and share the MongoDB connection layer.
   and SSH key.
 - Web and extension share the same crypto and API clients from
   `packages/core`.
+- The extension supports inline Shadow DOM autofill on login forms (including
+  2-step logins) and persists the unlocked session in RAM-only
+  `browser.storage.session` with a 30-minute rolling TTL.
 
 ### Organizations
 
 - Organization → projects → secret paths. Paths are versioned; every write
   appends a new version and old versions stay retrievable.
+- Keys inside a secret path can be marked as `secret` (masked, default) or `env`
+  (plain environment variable).
 - Memberships link a profile to an organization with one of four roles:
-  `owner`, `admin`, `member`, or `viewer`.
+  `owner`, `admin`, `developer`, or `readonly`.
 - Organization keys are derived from `LOCKKEEP_KEK` with HKDF-SHA256, then
   scoped per organization and per secret path. Secret values are sealed with
   AES-256-GCM using the path key.
-- All membership, project, and secret mutations write an audit event.
+- CI/CD workflows support both **pull-based runtime injection** (project-scoped
+  `lk_svc_...` service tokens, `lockkeep-ci` CLI, and `ci/github-action` with
+  automatic `::add-mask::` on `secret` keys) and **one-way push/sync** to GitHub
+  Actions repositories/environments (manual or auto-sync, opt-in pruning).
+- All membership, project, secret, service token, sync target, and CI export/write
+  actions write an audit event.
+
+See [docs/SECRETS-ARCHITECTURE.md](docs/SECRETS-ARCHITECTURE.md) for full
+cryptographic details and [examples/ci-demo/README.md](examples/ci-demo/README.md)
+for an end-to-end CI walkthrough.
 
 ---
 
@@ -97,7 +113,7 @@ built from the same Go module and share the MongoDB connection layer.
 | Organization web | React 19, TypeScript, Vite |
 | Extension | WXT, Manifest V3, React |
 | Shared UI | Hand-rolled design system on plain CSS |
-| Crypto | Argon2id, AES-256-GCM, HKDF-SHA256 |
+| Crypto | Argon2id, AES-256-GCM, HKDF-SHA256, NaCl sealed boxes (`nacl/box`) |
 | Auth | Email + password, JWT access/refresh tokens |
 
 ---
@@ -124,7 +140,7 @@ minimum:
 ```env
 PORT=8000
 MONGODB_URI=mongodb://localhost:27017/lockkeep
-ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174,http://lockkeep.localhost
+ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174,http://lockkeep.localhost,chrome-extension://*
 JWT_SECRET=replace-with-at-least-32-random-characters
 JWT_REFRESH_SECRET=replace-with-a-different-secret
 LOCKKEEP_KEK=replace-with-32-random-hex-bytes
@@ -156,7 +172,7 @@ npm run dev:extension   # WXT dev build for the browser extension
 The apps default to `http://localhost:8000/api/personal/v1` and
 `http://localhost:8001/api/orgs/v1`. Override these with
 `VITE_PERSONAL_API_URL`, `VITE_ORG_API_URL`, `VITE_PERSONAL_APP_URL`, and
-`VITE_ORG_APP_URL`.
+`VITE_ORG_APP_URL` (see `apps/personal/.env.example` and `apps/org/.env.example`).
 
 ---
 
@@ -201,7 +217,8 @@ Always set it outside local experimentation.
 
 ### `org-api` — `/api/orgs/v1`
 
-All routes require a bearer token.
+User management routes require a JWT bearer token; CI routes accept a
+project-scoped service token (`Authorization: Bearer lk_svc_...`).
 
 | Method | Path | Description |
 |---|---|---|
@@ -215,6 +232,13 @@ All routes require a bearer token.
 | `GET/POST` | `/orgs/:orgSlug/projects/:projectSlug/secrets` | List or create secret paths |
 | `GET/PUT/DELETE` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID` | Read, update, or delete a secret path |
 | `GET` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/versions` | List version history |
+| `GET/POST` | `/orgs/:orgSlug/projects/:projectSlug/tokens` | List or mint CI service tokens |
+| `DELETE` | `/orgs/:orgSlug/projects/:projectSlug/tokens/:tokenID` | Revoke a CI service token |
+| `GET/POST` | `/orgs/:orgSlug/projects/:projectSlug/sync-targets` | List or create CI sync targets |
+| `PATCH/DELETE` | `/orgs/:orgSlug/projects/:projectSlug/sync-targets/:targetID` | Update or delete a sync target |
+| `POST` | `/orgs/:orgSlug/projects/:projectSlug/sync-targets/:targetID/sync` | Run a sync target immediately |
+| `GET` | `/ci/secrets` | Export project env vars & secrets (`json`, `dotenv`, `shell`, `github-env`) |
+| `PUT` | `/ci/secrets` | Create or update secrets from CI (`write` token required) |
 | `GET` | `/orgs/:orgSlug/audit` | Read audit events |
 
 ---
@@ -268,6 +292,7 @@ list.
 | `make test-auth` | Run one Go test package |
 | `make check` | Format check, `go vet`, and all tests |
 | `make build` | Build all Go packages, apps, and the extension |
+| `make build-ci-cli` | Build the `lockkeep-ci` CLI binary |
 | `make clean` | Remove build artifacts |
 
 Ports can be overridden: `make start PERSONAL_API_PORT=9000 ORG_API_PORT=9001`.

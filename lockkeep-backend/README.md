@@ -1,11 +1,13 @@
 # LockKeep Backend
 
-Go services for LockKeep. The module builds two independent deployables from
-one codebase:
+Go services and CLI for LockKeep. The module builds three binaries from one
+codebase:
 
 - `personal-api` — accounts, profiles, and zero-knowledge personal vault items.
-- `org-api` — organizations, membership roles, projects, and versioned shared
-  secrets.
+- `org-api` — organizations, membership roles, projects, versioned shared
+  secrets, CI service tokens, and GitHub Actions sync.
+- `lockkeep-ci` — standalone CLI to export, inject, mask, and update org CI
+  env vars and secrets.
 
 Both services validate the same JWT access tokens. `personal-api` issues token
 pairs; `org-api` only verifies them.
@@ -20,9 +22,11 @@ pairs; `org-api` only verifies them.
 ```
 ├── cmd/
 │   ├── personal-api/        Personal vault service entrypoint
-│   └── org-api/             Organization service entrypoint
+│   ├── org-api/             Organization service entrypoint
+│   └── lockkeep-ci/         CI/CD CLI entrypoint
 ├── internal/
 │   ├── auth/                JWT token pairs and validation
+│   ├── cisync/              External CI push/sync providers (GitHub Actions)
 │   ├── config/              Environment configuration
 │   ├── crypto/              HKDF and AES-256-GCM helpers
 │   ├── domain/              Accounts, profiles, vault items, orgs, secrets
@@ -88,7 +92,7 @@ Authenticated routes:
 
 ### Organizations — `/api/orgs/v1`
 
-All routes require a bearer token:
+User management routes require a JWT bearer token:
 
 - `GET|POST /orgs`
 - `GET|PATCH|DELETE /orgs/:orgSlug`
@@ -99,7 +103,17 @@ All routes require a bearer token:
 - `GET|POST /orgs/:orgSlug/projects/:projectSlug/secrets`
 - `GET|PUT|DELETE /orgs/:orgSlug/projects/:projectSlug/secrets/:pathID`
 - `GET /orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/versions`
+- `GET|POST /orgs/:orgSlug/projects/:projectSlug/tokens`
+- `DELETE /orgs/:orgSlug/projects/:projectSlug/tokens/:tokenID`
+- `GET|POST /orgs/:orgSlug/projects/:projectSlug/sync-targets`
+- `PATCH|DELETE /orgs/:orgSlug/projects/:projectSlug/sync-targets/:targetID`
+- `POST /orgs/:orgSlug/projects/:projectSlug/sync-targets/:targetID/sync`
 - `GET /orgs/:orgSlug/audit`
+
+CI runtime routes require a project service token (`Authorization: Bearer lk_svc_...`):
+
+- `GET /ci/secrets` (supports `?prefix=&format=json|dotenv|shell|github-env`)
+- `PUT /ci/secrets` (requires `write` scope)
 
 Both services expose `GET /healthz`.
 
@@ -107,15 +121,17 @@ Both services expose `GET /healthz`.
 
 | Collection | Contents |
 |---|---|
-| `accounts` | Email, password hash, status, MFA and OAuth credentials |
+| `accounts` | Email, bcrypt password hash, verification/status |
 | `profiles` | Display identity, one per account |
 | `personal_vaults` | KDF parameters and verifier hash |
 | `personal_vault_items` | Encrypted personal vault items |
 | `organizations` | Organization identity and owner profile |
 | `org_memberships` | Profile → organization role |
 | `org_projects` | Projects within an organization |
-| `org_secret_paths` | Secret path metadata and current version |
+| `org_secret_paths` | Secret path metadata, per-key `key_types`, and current version |
 | `org_secret_versions` | Sealed secret values, one document per version |
+| `org_service_tokens` | SHA-256-hashed CI service tokens, scopes, and path prefixes |
+| `org_sync_targets` | External CI sync configuration and sealed provider PATs |
 | `org_audit_events` | Organization audit trail |
 
 ## Cryptography
@@ -123,9 +139,16 @@ Both services expose `GET /healthz`.
 - Personal vault keys are derived in the client with Argon2id. The backend only
   stores the KDF parameters, the salt, and a verifier hash.
 - Organization keys use HKDF-SHA256 over `LOCKKEEP_KEK`, scoped by organization
-  ID and then by secret path ID.
-- Secret values are sealed with AES-256-GCM, with associated data binding each
-  ciphertext to its organization, path, and version.
+  ID and then by secret path ID (or sync target ID).
+- Secret values and sync target credentials are sealed with AES-256-GCM, with
+  associated data binding each ciphertext to its organization, path/target, and
+  version.
+- CI service tokens (`lk_svc_...`) are stored only as SHA-256 hashes.
+- Syncing `secret` keys to GitHub Actions encrypts values client-side with the
+  repo/environment public key using NaCl sealed boxes (`box.SealAnonymous`).
+
+See [../docs/SECRETS-ARCHITECTURE.md](../docs/SECRETS-ARCHITECTURE.md) for a
+full breakdown of both trust models.
 
 ## Docker
 
