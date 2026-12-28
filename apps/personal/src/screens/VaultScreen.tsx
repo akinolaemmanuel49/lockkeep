@@ -69,8 +69,27 @@ export function VaultScreen() {
   const [editing, setEditing] = useState<DecryptedItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("lockkeep.personal.sidebarCollapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [pendingDelete, setPendingDelete] = useState<DecryptedItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("lockkeep.personal.sidebarCollapsed", next ? "1" : "0");
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  };
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -190,15 +209,20 @@ export function VaultScreen() {
 
   return (
     <div className="app">
-      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
+      <aside className={`sidebar ${sidebarOpen ? "open" : ""} ${sidebarCollapsed ? "collapsed" : ""}`}>
         <div className="brand">
           <span className="brand-mark">
             <Icon name="shieldCheck" size={16} />
           </span>
-          <div className="grow">
+          <div className="grow brand-text">
             <div className="brand-name">LockKeep</div>
             <div className="brand-sub">Personal vault</div>
           </div>
+          <IconButton
+            icon={sidebarCollapsed ? "chevronRight" : "chevronLeft"}
+            label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={toggleSidebarCollapsed}
+          />
         </div>
 
         <nav className="stack" style={{ gap: 2 }}>
@@ -207,6 +231,7 @@ export function VaultScreen() {
               key={item.key}
               type="button"
               className="nav-item"
+              title={item.label}
               aria-current={
                 filter.kind === item.filter.kind ? "page" : undefined
               }
@@ -216,7 +241,7 @@ export function VaultScreen() {
               }}
             >
               <Icon name={item.icon} size={16} />
-              {item.label}
+              <span className="nav-item-label">{item.label}</span>
               {item.count ? <span className="count">{item.count}</span> : null}
             </button>
           ))}
@@ -229,6 +254,7 @@ export function VaultScreen() {
               key={t.type}
               type="button"
               className="nav-item"
+              title={t.label}
               aria-current={
                 filter.kind === "type" && filter.type === t.type
                   ? "page"
@@ -240,7 +266,7 @@ export function VaultScreen() {
               }}
             >
               <Icon name={t.icon} size={16} />
-              {t.label}
+              <span className="nav-item-label">{t.label}</span>
               {counts.byType.get(t.type) ? (
                 <span className="count">{counts.byType.get(t.type)}</span>
               ) : null}
@@ -253,6 +279,7 @@ export function VaultScreen() {
         <button
           type="button"
           className="nav-item"
+          title="Password health"
           aria-current={filter.kind === "health" ? "page" : undefined}
           onClick={() => {
             setFilter({ kind: "health" });
@@ -260,7 +287,7 @@ export function VaultScreen() {
           }}
         >
           <Icon name="shieldCheck" size={16} />
-          Password health
+          <span className="nav-item-label">Password health</span>
           {healthReport.totalLogins > 0 ? (
             <span className="count">{healthReport.score}%</span>
           ) : null}
@@ -269,6 +296,7 @@ export function VaultScreen() {
         <button
           type="button"
           className="nav-item"
+          title="Archive"
           aria-current={filter.kind === "archive" ? "page" : undefined}
           onClick={() => {
             setFilter({ kind: "archive" });
@@ -276,14 +304,14 @@ export function VaultScreen() {
           }}
         >
           <Icon name="archive" size={16} />
-          Archive
+          <span className="nav-item-label">Archive</span>
           {counts.archived ? <span className="count">{counts.archived}</span> : null}
         </button>
 
         <div className="sidebar-footer">
           <div className="row" style={{ padding: "4px 6px 8px" }}>
             <Avatar name={profile?.displayName ?? "?"} src={profile?.avatarUrl} />
-            <div className="grow truncate">
+            <div className="grow truncate sidebar-footer-text">
               <div className="small" style={{ fontWeight: 600 }}>
                 {profile?.displayName}
               </div>

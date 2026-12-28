@@ -264,6 +264,46 @@ textarea {
   top: 0;
   height: 100vh;
   overflow-y: auto;
+  transition: width 160ms ease, flex-basis 160ms ease;
+}
+
+.sidebar.collapsed {
+  width: 64px;
+  flex: 0 0 64px;
+  padding: 14px 8px;
+}
+
+.sidebar.collapsed .brand {
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 0 12px;
+}
+
+.sidebar.collapsed .brand-text,
+.sidebar.collapsed .nav-label,
+.sidebar.collapsed .nav-item-label,
+.sidebar.collapsed .nav-item .count,
+.sidebar.collapsed .sidebar-footer-text,
+.sidebar.collapsed .org-switcher-text,
+.sidebar.collapsed .org-switcher .badge,
+.sidebar.collapsed .org-switcher-chevron {
+  display: none;
+}
+
+.sidebar.collapsed .nav-item {
+  justify-content: center;
+  padding: 8px;
+}
+
+.sidebar.collapsed .org-switcher {
+  justify-content: center;
+  padding: 8px;
+}
+
+.sidebar.collapsed .sidebar-footer .row {
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 0;
 }
 
 .brand {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   Avatar,
   Badge,
@@ -39,7 +39,26 @@ export function Shell({
   const { profile, logout } = useSession();
   const toast = useToast();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("lockkeep.org.sidebarCollapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("lockkeep.org.sidebarCollapsed", next ? "1" : "0");
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  };
   const [urlInviteToken, setUrlInviteToken] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get("invite");
@@ -84,15 +103,20 @@ export function Shell({
 
   return (
     <div className="app">
-      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
+      <aside className={`sidebar ${sidebarOpen ? "open" : ""} ${sidebarCollapsed ? "collapsed" : ""}`}>
         <div className="brand">
           <span className="brand-mark">
             <Icon name="building" size={16} />
           </span>
-          <div className="grow">
+          <div className="grow brand-text">
             <div className="brand-name">LockKeep</div>
             <div className="brand-sub">For organizations</div>
           </div>
+          <IconButton
+            icon={sidebarCollapsed ? "chevronRight" : "chevronLeft"}
+            label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={toggleSidebarCollapsed}
+          />
         </div>
 
         <OrgSwitcher
@@ -117,6 +141,7 @@ export function Shell({
               key={item.id}
               type="button"
               className="nav-item"
+              title={item.label}
               aria-current={view === item.id ? "page" : undefined}
               onClick={() => {
                 onNavigate(item.id);
@@ -124,7 +149,7 @@ export function Shell({
               }}
             >
               <Icon name={item.icon} size={16} />
-              {item.label}
+              <span className="nav-item-label">{item.label}</span>
             </button>
           ))}
         </nav>
@@ -134,7 +159,7 @@ export function Shell({
         <div className="sidebar-footer">
           <div className="row" style={{ padding: "4px 6px 8px" }}>
             <Avatar name={profile?.displayName ?? "?"} src={profile?.avatarUrl} />
-            <div className="grow truncate">
+            <div className="grow truncate sidebar-footer-text">
               <div className="small" style={{ fontWeight: 600 }}>
                 {profile?.displayName}
               </div>
@@ -258,6 +283,48 @@ function OrgSwitcher({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [panelStyle, setPanelStyle] = useState<CSSProperties>({
+    position: "fixed",
+    visibility: "hidden",
+  });
+
+  const updatePosition = useCallback(() => {
+    const trigger = ref.current;
+    const panel = panelRef.current;
+    if (!trigger || !panel) return;
+    const rect = trigger.getBoundingClientRect();
+    const pad = 8;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.max(rect.width, 220);
+    const left = Math.max(pad, Math.min(rect.left, Math.max(pad, vw - width - pad)));
+    const ph = panel.offsetHeight || 200;
+    const spaceBelow = vh - rect.bottom - pad;
+    const spaceAbove = rect.top - pad;
+    let top = rect.bottom + 6;
+    if (spaceBelow < ph + 6 && spaceAbove > spaceBelow) {
+      top = Math.max(pad, rect.top - 6 - ph);
+    } else {
+      top = Math.max(pad, Math.min(top, Math.max(pad, vh - ph - pad)));
+    }
+    setPanelStyle({
+      position: "fixed",
+      left,
+      top,
+      width,
+      right: "auto",
+      maxHeight: Math.min(300, Math.max(120, vh - pad * 2)),
+      overflowY: "auto",
+      zIndex: 120,
+      visibility: "visible",
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+  }, [open, updatePosition]);
 
   useEffect(() => {
     if (!open) return;
@@ -267,25 +334,31 @@ function OrgSwitcher({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
+    const onReposition = () => updatePosition();
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onReposition);
+    window.addEventListener("scroll", onReposition, true);
     return () => {
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onReposition);
+      window.removeEventListener("scroll", onReposition, true);
     };
-  }, [open]);
+  }, [open, updatePosition]);
 
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button
         type="button"
         className="org-switcher"
+        title={`Switch organization (${orgName})`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
         <span className="org-badge">{initials || "O"}</span>
-        <span className="grow" style={{ minWidth: 0 }}>
+        <span className="grow org-switcher-text" style={{ minWidth: 0 }}>
           <span className="brand-name truncate" style={{ display: "block" }}>
             {orgName}
           </span>
@@ -294,13 +367,14 @@ function OrgSwitcher({
           </span>
         </span>
         <RoleBadge role={role} />
-        <Icon name="chevronDown" size={14} style={{ color: "var(--text-subtle)" }} />
+        <Icon name="chevronDown" size={14} className="org-switcher-chevron" style={{ color: "var(--text-subtle)" }} />
       </button>
       {open && (
         <div
+          ref={panelRef}
           className="menu-panel"
           role="menu"
-          style={{ left: 0, right: 0, top: "calc(100% + 6px)", maxHeight: 300, overflowY: "auto" }}
+          style={panelStyle}
         >
           {orgs.map((o) => (
             <button
