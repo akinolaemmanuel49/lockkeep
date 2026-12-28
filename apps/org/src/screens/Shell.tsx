@@ -2,18 +2,20 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Avatar,
   Badge,
+  Banner,
   Button,
   Icon,
   IconButton,
   Menu,
   ThemeToggle,
+  useToast,
   type IconName,
 } from "@lockkeep/ui";
-import { canManageMembers } from "@lockkeep/core";
+import { canManageMembers, errorMessage, type PendingInvite } from "@lockkeep/core";
 import { useOrgs } from "../orgs";
 import { useSession } from "../session";
 import { RoleBadge } from "../roles";
-import { PERSONAL_APP_URL } from "../api";
+import { clients, PERSONAL_APP_URL } from "../api";
 
 export type OrgView = "projects" | "members" | "audit" | "settings";
 
@@ -33,9 +35,44 @@ export function Shell({
   onNavigate: (view: OrgView) => void;
   children: ReactNode;
 }) {
-  const { current, orgs, role, selectOrg } = useOrgs();
+  const { current, orgs, role, selectOrg, refresh } = useOrgs();
   const { profile, logout } = useSession();
+  const toast = useToast();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
+  const [urlInviteToken, setUrlInviteToken] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("invite");
+  });
+
+  useEffect(() => {
+    void clients.org
+      .listPendingInvites()
+      .then(setPendingInvites)
+      .catch(() => undefined);
+  }, []);
+
+  const acceptUrlInvite = async () => {
+    if (!urlInviteToken) return;
+    try {
+      const summary = await clients.org.acceptInvite(urlInviteToken);
+      toast.push({
+        title: "Joined organization",
+        description: summary.organization.name,
+        variant: "success",
+      });
+      setUrlInviteToken(null);
+      window.history.replaceState({}, "", window.location.pathname);
+      await refresh();
+      selectOrg(summary.organization.slug);
+    } catch (err) {
+      toast.push({
+        title: "Could not accept invite",
+        description: errorMessage(err),
+        variant: "error",
+      });
+    }
+  };
 
   const orgName = current?.organization.name ?? "Organizations";
   const orgSlug = current?.organization.slug ?? "";
@@ -146,7 +183,43 @@ export function Shell({
             Personal vault
           </Button>
         </header>
-        <div className="page">{children}</div>
+        <div className="page">
+          {urlInviteToken && (
+            <div style={{ marginBottom: 14 }}>
+              <Banner tone="accent" icon="users">
+                <div className="row wrap" style={{ gap: 8 }}>
+                  <span className="grow">
+                    You have an organization invitation link. Accept to join?
+                  </span>
+                  <Button size="sm" variant="primary" onClick={() => void acceptUrlInvite()}>
+                    Accept invite
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setUrlInviteToken(null);
+                      window.history.replaceState({}, "", window.location.pathname);
+                    }}
+                  >
+                    Dismiss
+                  </Button>
+                </div>
+              </Banner>
+            </div>
+          )}
+          {pendingInvites.length > 0 && (
+            <div style={{ marginBottom: 14 }}>
+              <Banner tone="accent" icon="users">
+                You have {pendingInvites.length} pending organization{" "}
+                {pendingInvites.length === 1 ? "invitation" : "invitations"}:{" "}
+                {pendingInvites.map((i) => `${i.orgName} (${i.role})`).join(", ")}.
+                Ask an admin for the invite link to accept.
+              </Banner>
+            </div>
+          )}
+          {children}
+        </div>
       </div>
 
       {sidebarOpen && (

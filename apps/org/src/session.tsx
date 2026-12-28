@@ -22,7 +22,11 @@ interface SessionApi {
   account: Account | null;
   profile: Profile | null;
   bootError: string | null;
-  login: (email: string, password: string) => Promise<void>;
+  login: (
+    email: string,
+    password: string,
+  ) => Promise<{ mfaRequired: boolean; mfaToken?: string }>;
+  loginMfa: (mfaToken: string, code: string) => Promise<void>;
   register: (
     email: string,
     password: string,
@@ -46,21 +50,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    if (!tokens.get()) {
-      setStatus("anon");
-      return;
-    }
-    clients.personal
-      .me()
-      .then((res) => {
+    void (async () => {
+      try {
+        if (!tokens.get()) {
+          await clients.personal.refreshSession();
+        }
+        const res = await clients.personal.me();
         if (!cancelled) adopt(res);
-      })
-      .catch((err) => {
+      } catch (err) {
         if (cancelled) return;
-        setBootError(errorMessage(err));
+        const msg = errorMessage(err);
+        if (msg && msg !== "missing refresh token" && msg !== "unauthorized") {
+          setBootError(msg);
+        }
         tokens.set(null);
         setStatus("anon");
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
@@ -69,7 +75,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (email: string, password: string) => {
       setBootError(null);
-      await clients.personal.login({ email, password });
+      const res = await clients.personal.login({ email, password });
+      if (res.mfa_required && res.mfa_token) {
+        return { mfaRequired: true, mfaToken: res.mfa_token };
+      }
+      adopt(await clients.personal.me());
+      return { mfaRequired: false };
+    },
+    [adopt],
+  );
+
+  const loginMfa = useCallback(
+    async (mfaToken: string, code: string) => {
+      setBootError(null);
+      await clients.personal.loginMfa({ mfa_token: mfaToken, code });
       adopt(await clients.personal.me());
     },
     [adopt],
@@ -85,7 +104,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
-    tokens.set(null);
+    void clients.personal.logout();
     adopt(null);
   }, [adopt]);
 
@@ -104,11 +123,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       profile: me?.profile ?? null,
       bootError,
       login,
+      loginMfa,
       register,
       logout,
       updateProfile,
     }),
-    [status, me, bootError, login, register, logout, updateProfile],
+    [status, me, bootError, login, loginMfa, register, logout, updateProfile],
   );
 
   return (

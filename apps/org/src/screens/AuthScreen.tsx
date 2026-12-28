@@ -13,11 +13,13 @@ import { useSession } from "../session";
 import { PERSONAL_APP_URL } from "../api";
 
 export function AuthScreen() {
-  const { login, register, bootError } = useSession();
+  const { login, loginMfa, register, bootError } = useSession();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
   const [error, setError] = useState<string | null>(bootError);
   const [submitting, setSubmitting] = useState(false);
 
@@ -44,8 +46,15 @@ export function AuthScreen() {
     setError(null);
     setSubmitting(true);
     try {
+      if (mfaToken) {
+        await loginMfa(mfaToken, mfaCode.trim());
+        return;
+      }
       if (mode === "login") {
-        await login(email.trim(), password);
+        const res = await login(email.trim(), password);
+        if (res.mfaRequired && res.mfaToken) {
+          setMfaToken(res.mfaToken);
+        }
       } else {
         await register(email.trim(), password, displayName.trim());
       }
@@ -139,58 +148,100 @@ export function AuthScreen() {
           )}
 
           <form className="stack" onSubmit={onSubmit}>
-            {mode === "register" && (
-              <Field label="Display name" htmlFor="org-name">
-                <Input
-                  id="org-name"
-                  autoComplete="name"
-                  placeholder="Ada Lovelace"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                />
-              </Field>
+            {mfaToken ? (
+              <>
+                <Banner tone="accent" icon="shieldCheck">
+                  Two-factor authentication is enabled. Enter your 6-digit
+                  authenticator code or a recovery code.
+                </Banner>
+                <Field label="Verification code" htmlFor="org-mfa">
+                  <Input
+                    id="org-mfa"
+                    autoFocus
+                    className="mono"
+                    placeholder="123456 or XXXXX-XXXXX"
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value)}
+                  />
+                </Field>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  block
+                  loading={submitting}
+                  disabled={!mfaCode.trim()}
+                >
+                  Verify & sign in
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setMfaToken(null);
+                    setMfaCode("");
+                  }}
+                >
+                  Back to sign in
+                </Button>
+              </>
+            ) : (
+              <>
+                {mode === "register" && (
+                  <Field label="Display name" htmlFor="org-name">
+                    <Input
+                      id="org-name"
+                      autoComplete="name"
+                      placeholder="Ada Lovelace"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                    />
+                  </Field>
+                )}
+                <Field label="Email" htmlFor="org-email">
+                  <Input
+                    id="org-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    placeholder="you@company.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </Field>
+                <Field
+                  label="Password"
+                  htmlFor="org-password"
+                  hint={
+                    mode === "register"
+                      ? "Your account works across personal and organization vaults."
+                      : undefined
+                  }
+                >
+                  <PasswordInput
+                    id="org-password"
+                    required
+                    minLength={8}
+                    autoComplete={
+                      mode === "register" ? "new-password" : "current-password"
+                    }
+                    placeholder="••••••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </Field>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  block
+                  loading={submitting}
+                >
+                  {mode === "login" ? "Sign in" : "Create account"}
+                </Button>
+              </>
             )}
-            <Field label="Email" htmlFor="org-email">
-              <Input
-                id="org-email"
-                type="email"
-                required
-                autoComplete="email"
-                placeholder="you@company.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </Field>
-            <Field
-              label="Password"
-              htmlFor="org-password"
-              hint={
-                mode === "register"
-                  ? "Your account works across personal and organization vaults."
-                  : undefined
-              }
-            >
-              <PasswordInput
-                id="org-password"
-                required
-                minLength={8}
-                autoComplete={
-                  mode === "register" ? "new-password" : "current-password"
-                }
-                placeholder="••••••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </Field>
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              block
-              loading={submitting}
-            >
-              {mode === "login" ? "Sign in" : "Create account"}
-            </Button>
           </form>
 
           <div className="auth-alt">

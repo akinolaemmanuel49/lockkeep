@@ -157,6 +157,13 @@ export function ItemEditorDialog({
         </Banner>
       )}
 
+      {editing?.corrupt && (
+        <Banner tone="danger" icon="alert">
+          This item could not be decrypted with your current master key. Saving
+          will overwrite its encrypted payload.
+        </Banner>
+      )}
+
       <div className="row wrap">
         <Field label="Item type">
           <Select

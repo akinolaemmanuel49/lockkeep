@@ -17,8 +17,10 @@ import {
   type IconName,
 } from "@lockkeep/ui";
 import {
+  analyzePasswordHealth,
   errorMessage,
   type DecryptedItem,
+  type PasswordHealthReport,
   type VaultItemType,
 } from "@lockkeep/core";
 import { useSession } from "../session";
@@ -38,6 +40,7 @@ type Filter =
   | { kind: "all" }
   | { kind: "favorites" }
   | { kind: "archive" }
+  | { kind: "health" }
   | { kind: "type"; type: VaultItemType };
 
 function filterTitle(filter: Filter): string {
@@ -48,6 +51,8 @@ function filterTitle(filter: Filter): string {
       return "Favorites";
     case "archive":
       return "Archive";
+    case "health":
+      return "Password health";
     case "type":
       return typeLabel(filter.type);
   }
@@ -121,6 +126,11 @@ export function VaultScreen() {
     }
     return { byType, favorites, archived, all: vault.items.length - archived };
   }, [vault.items]);
+
+  const healthReport = useMemo(
+    () => analyzePasswordHealth(vault.items),
+    [vault.items],
+  );
 
   const openNew = () => {
     setEditing(null);
@@ -243,6 +253,22 @@ export function VaultScreen() {
         <button
           type="button"
           className="nav-item"
+          aria-current={filter.kind === "health" ? "page" : undefined}
+          onClick={() => {
+            setFilter({ kind: "health" });
+            setSidebarOpen(false);
+          }}
+        >
+          <Icon name="shieldCheck" size={16} />
+          Password health
+          {healthReport.totalLogins > 0 ? (
+            <span className="count">{healthReport.score}%</span>
+          ) : null}
+        </button>
+
+        <button
+          type="button"
+          className="nav-item"
           aria-current={filter.kind === "archive" ? "page" : undefined}
           onClick={() => {
             setFilter({ kind: "archive" });
@@ -320,7 +346,18 @@ export function VaultScreen() {
         </header>
 
         <div className="vault-shell">
-          <section className="vault-list-pane">
+          {filter.kind === "health" ? (
+            <section className="vault-detail" style={{ gridColumn: "1 / -1" }}>
+              <PasswordHealthView
+                report={healthReport}
+                onSelect={(item) => {
+                  openEdit(item);
+                }}
+              />
+            </section>
+          ) : (
+            <>
+              <section className="vault-list-pane">
             <div className="vault-toolbar">
               <div className="row">
                 <div className="grow">
@@ -412,6 +449,8 @@ export function VaultScreen() {
               />
             )}
           </section>
+            </>
+          )}
         </div>
       </div>
 
@@ -696,6 +735,20 @@ function Info({
   );
 }
 
+function scheduleClipboardClear(copiedValue: string, onCleared?: () => void) {
+  if (!copiedValue) return;
+  window.setTimeout(() => {
+    void navigator.clipboard
+      ?.readText?.()
+      .then((cur) => {
+        if (cur === copiedValue) {
+          return navigator.clipboard.writeText("").then(() => onCleared?.());
+        }
+      })
+      .catch(() => undefined);
+  }, 30_000);
+}
+
 function SecretRow({
   label,
   value,
@@ -706,6 +759,7 @@ function SecretRow({
   lines?: boolean;
 }) {
   const [visible, setVisible] = useState(false);
+  const toast = useToast();
   const masked = lines
     ? "•".repeat(Math.min(value.length, 48))
     : "•".repeat(Math.min(value.length, 24));
@@ -728,7 +782,27 @@ function SecretRow({
           label={visible ? `Hide ${label}` : `Reveal ${label}`}
           onClick={() => setVisible((v) => !v)}
         />
-        <CopyButton value={value} />
+        <Button
+          size="sm"
+          variant="ghost"
+          icon="copy"
+          disabled={!value}
+          onClick={() => {
+            void navigator.clipboard
+              .writeText(value)
+              .then(() => {
+                toast.push({
+                  title: `${label} copied`,
+                  description: "Clipboard will clear in 30s.",
+                  variant: "success",
+                });
+                scheduleClipboardClear(value);
+              })
+              .catch(() => undefined);
+          }}
+        >
+          Copy
+        </Button>
       </div>
     </div>
   );
@@ -840,4 +914,111 @@ async function generateTOTP(secret: string, period: number): Promise<string> {
     ((sig[offset + 2] as number) << 8) |
     (sig[offset + 3] as number);
   return String(binary % 1_000_000).padStart(6, "0");
+}
+
+function PasswordHealthView({
+  report,
+  onSelect,
+}: {
+  report: PasswordHealthReport;
+  onSelect: (item: DecryptedItem) => void;
+}) {
+  const scoreTone =
+    report.score >= 80 ? "success" : report.score >= 50 ? "warning" : "danger";
+
+  return (
+    <div className="stack-lg" style={{ maxWidth: 760 }}>
+      <div className="row">
+        <div className="grow">
+          <div className="title-xl">Password health</div>
+          <div className="small muted">
+            Computed locally on your device across {report.totalLogins} active{" "}
+            {report.totalLogins === 1 ? "login" : "logins"}.
+          </div>
+        </div>
+        <Badge tone={scoreTone}>{report.score}% score</Badge>
+      </div>
+
+      {report.totalLogins === 0 ? (
+        <EmptyState
+          icon="shieldCheck"
+          title="No logins to audit yet"
+          description="Add login items to see password strength, reuse, and 2FA coverage."
+        />
+      ) : (
+        <>
+          <Card>
+            <div className="card-body stack">
+              <div className="title-md">
+                Weak passwords ({report.weak.length})
+              </div>
+              {report.weak.length === 0 ? (
+                <div className="small subtle">No weak passwords detected.</div>
+              ) : (
+                report.weak.map(({ item, reason }) => (
+                  <div className="row" key={item.id}>
+                    <div className="grow">
+                      <div style={{ fontWeight: 600 }}>{item.name}</div>
+                      <div className="small subtle">{reason}</div>
+                    </div>
+                    <Button size="sm" onClick={() => onSelect(item)}>
+                      Update
+                    </Button>
+                  </div>
+                ))
+              )}
+            </div>
+          </Card>
+
+          <Card>
+            <div className="card-body stack">
+              <div className="title-md">
+                Reused passwords ({report.reused.length} groups)
+              </div>
+              {report.reused.length === 0 ? (
+                <div className="small subtle">Every login uses a unique password.</div>
+              ) : (
+                report.reused.map((group, idx) => {
+                  const first = group.items[0];
+                  return (
+                    <div className="row wrap" key={idx}>
+                      <span className="small grow">
+                        Shared across:{" "}
+                        {group.items.map((i) => i.name).join(", ")}
+                      </span>
+                      {first && (
+                        <Button size="sm" onClick={() => onSelect(first)}>
+                          Rotate
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </Card>
+
+          <Card>
+            <div className="card-body stack">
+              <div className="title-md">
+                Missing TOTP 2FA ({report.missingTotp.length})
+              </div>
+              {report.missingTotp.length === 0 ? (
+                <div className="small subtle">All logins have TOTP configured.</div>
+              ) : (
+                report.missingTotp.slice(0, 10).map((item) => (
+                  <div className="row" key={item.id}>
+                    <div className="grow small">{item.name}</div>
+                    <Button size="sm" variant="ghost" onClick={() => onSelect(item)}>
+                      Add TOTP
+                    </Button>
+                  </div>
+                ))
+              )}
+            </div>
+          </Card>
+        </>
+      )}
+    </div>
+  );
 }

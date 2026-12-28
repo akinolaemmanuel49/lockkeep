@@ -24,7 +24,11 @@ interface SessionApi {
   profile: Profile | null;
   me: MeResult | null;
   bootError: string | null;
-  login: (email: string, password: string) => Promise<void>;
+  login: (
+    email: string,
+    password: string,
+  ) => Promise<{ mfaRequired: boolean; mfaToken?: string }>;
+  loginMfa: (mfaToken: string, code: string) => Promise<void>;
   register: (
     email: string,
     password: string,
@@ -52,21 +56,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    if (!api.tokens.get()) {
-      setStatus("anon");
-      return;
-    }
-    api
-      .me()
-      .then((res) => {
+    void (async () => {
+      try {
+        if (!api.tokens.get()) {
+          await api.refreshSession();
+        }
+        const res = await api.me();
         if (!cancelled) adopt(res);
-      })
-      .catch((err) => {
+      } catch (err) {
         if (cancelled) return;
-        setBootError(errorMessage(err));
-        api.logout();
+        const msg = errorMessage(err);
+        if (msg && msg !== "missing refresh token" && msg !== "unauthorized") {
+          setBootError(msg);
+        }
+        api.tokens.set(null);
         setStatus("anon");
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
@@ -75,8 +81,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const afterAuth = useCallback(
     async (res: AuthResult) => {
       setBootError(null);
-      // AuthResult already carries account + profile; fetch /me for the vault
-      // summary and to prove the new token works end to end.
       const full = await api.me();
       void res;
       adopt(full);
@@ -87,6 +91,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (email: string, password: string) => {
       const res = await api.login({ email, password });
+      if (res.mfa_required && res.mfa_token) {
+        return { mfaRequired: true, mfaToken: res.mfa_token };
+      }
+      await afterAuth(res);
+      return { mfaRequired: false };
+    },
+    [afterAuth],
+  );
+
+  const loginMfa = useCallback(
+    async (mfaToken: string, code: string) => {
+      const res = await api.loginMfa({ mfa_token: mfaToken, code });
       await afterAuth(res);
     },
     [afterAuth],
@@ -101,7 +117,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
-    api.logout();
+    void api.logout();
     adopt(null);
   }, [adopt]);
 
@@ -118,9 +134,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const updateProfile = useCallback(
     async (input: { displayName?: string; avatarUrl?: string }) => {
       const { profile } = await api.updateMe(input);
-      setMe((prev) =>
-        prev ? { ...prev, profile } : prev,
-      );
+      setMe((prev) => (prev ? { ...prev, profile } : prev));
     },
     [],
   );
@@ -133,6 +147,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       me,
       bootError,
       login,
+      loginMfa,
       register,
       logout,
       refreshMe,
@@ -143,6 +158,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       me,
       bootError,
       login,
+      loginMfa,
       register,
       logout,
       refreshMe,

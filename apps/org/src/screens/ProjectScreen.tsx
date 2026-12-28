@@ -26,6 +26,7 @@ import {
   roleAtLeast,
   type KeyKind,
   type Project,
+  type SecretDiff,
   type SecretPath,
   type SecretVersionInfo,
   type SecretView,
@@ -99,6 +100,8 @@ export function ProjectScreen({
   const [tab, setTab] = useState<"secrets" | "ci">("secrets");
   const [editProject, setEditProject] = useState(false);
   const [deleteProject, setDeleteProject] = useState(false);
+  const [diffResult, setDiffResult] = useState<SecretDiff | null>(null);
+  const [importEnvOpen, setImportEnvOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!slug) return;
@@ -249,13 +252,18 @@ export function ProjectScreen({
         </div>
         <div className="row">
           {canWrite && (
-            <Button
-              variant="primary"
-              icon="plus"
-              onClick={() => setCreateOpen(true)}
-            >
-              New secret
-            </Button>
+            <>
+              <Button icon="plus" onClick={() => setImportEnvOpen(true)}>
+                Import .env
+              </Button>
+              <Button
+                variant="primary"
+                icon="plus"
+                onClick={() => setCreateOpen(true)}
+              >
+                New secret
+              </Button>
+            </>
           )}
           {canManage && (
             <Menu
@@ -492,6 +500,50 @@ export function ProjectScreen({
                       </Select>
                     </Field>
                     <div className="grow" />
+                    {detail.version > 1 && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={async () => {
+                          try {
+                            const d = await clients.org.diffSecretVersions(
+                              slug,
+                              project.slug,
+                              selected.id,
+                              detail.version - 1,
+                              detail.version,
+                            );
+                            setDiffResult(d);
+                          } catch (err) {
+                            toast.push({
+                              title: "Could not diff versions",
+                              description: errorMessage(err),
+                              variant: "error",
+                            });
+                          }
+                        }}
+                      >
+                        Diff vs v{detail.version - 1}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        const lines = Object.entries(detail.data)
+                          .map(([k, v]) => `${k}=${String(v ?? "")}`)
+                          .join("\n");
+                        const blob = new Blob([lines + "\n"], { type: "text/plain" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `${detail.path.replace(/\//g, "_")}.env`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                    >
+                      Export .env
+                    </Button>
                     <CopyButton
                       value={JSON.stringify(detail.data, null, 2)}
                       label="Copy JSON"
@@ -539,32 +591,95 @@ export function ProjectScreen({
                 </div>
                 <div className="list">
                   {versions.map((v) => (
-                    <button
+                    <div
                       key={v.version}
-                      type="button"
                       className="list-row"
                       aria-selected={v.version === detail.version}
-                      onClick={() =>
-                        void loadDetail(
-                          selected.id,
-                          v.version === detail.latestVersion ? 0 : v.version,
-                        )
-                      }
                     >
                       <span className="leading">
                         <Icon name="clock" size={14} />
                       </span>
-                      <div className="grow">
+                      <button
+                        type="button"
+                        className="grow"
+                        style={{ background: "none", border: 0, textAlign: "left", cursor: "pointer", padding: 0 }}
+                        onClick={() =>
+                          void loadDetail(
+                            selected.id,
+                            v.version === detail.latestVersion ? 0 : v.version,
+                          )
+                        }
+                      >
                         <div className="primary">Version {v.version}</div>
                         <div className="secondary">
                           {formatDate(v.createdAt)}
                           {v.destroyed ? " · destroyed" : ""}
                         </div>
-                      </div>
+                      </button>
                       {v.version === detail.currentVersion && (
                         <Badge tone="success">Current</Badge>
                       )}
-                    </button>
+                      {canWrite && !v.destroyed && v.version !== detail.currentVersion && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={async () => {
+                            try {
+                              await clients.org.rollbackSecret(
+                                slug,
+                                project.slug,
+                                selected.id,
+                                v.version,
+                              );
+                              toast.push({
+                                title: `Rolled back to v${v.version}`,
+                                variant: "success",
+                              });
+                              await loadDetail(selected.id, 0);
+                            } catch (err) {
+                              toast.push({
+                                title: "Rollback failed",
+                                description: errorMessage(err),
+                                variant: "error",
+                              });
+                            }
+                          }}
+                        >
+                          Rollback
+                        </Button>
+                      )}
+                      {roleAtLeast(role, "admin") &&
+                        !v.destroyed &&
+                        v.version !== detail.currentVersion && (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={async () => {
+                              try {
+                                await clients.org.destroySecretVersion(
+                                  slug,
+                                  project.slug,
+                                  selected.id,
+                                  v.version,
+                                );
+                                toast.push({
+                                  title: `Destroyed v${v.version}`,
+                                  variant: "success",
+                                });
+                                await loadDetail(selected.id, 0);
+                              } catch (err) {
+                                toast.push({
+                                  title: "Destroy failed",
+                                  description: errorMessage(err),
+                                  variant: "error",
+                                });
+                              }
+                            }}
+                          >
+                            Destroy
+                          </Button>
+                        )}
+                    </div>
                   ))}
                 </div>
               </Card>
@@ -617,6 +732,63 @@ export function ProjectScreen({
         project={project}
         onClose={() => setEditProject(false)}
         onSaved={onBack}
+      />
+
+      <Dialog
+        open={diffResult !== null}
+        onClose={() => setDiffResult(null)}
+        wide
+        title={
+          diffResult
+            ? `Diff: v${diffResult.fromVersion} → v${diffResult.toVersion}`
+            : "Version diff"
+        }
+        footer={
+          <Button variant="primary" onClick={() => setDiffResult(null)}>
+            Close
+          </Button>
+        }
+      >
+        {diffResult && (
+          <div className="stack">
+            {diffResult.added.map((e) => (
+              <div className="panel small mono" key={`add-${e.key}`}>
+                + {e.key}={String(e.newValue ?? "")}
+              </div>
+            ))}
+            {diffResult.removed.map((e) => (
+              <div className="panel small mono" key={`rem-${e.key}`}>
+                - {e.key}={String(e.oldValue ?? "")}
+              </div>
+            ))}
+            {diffResult.changed.map((e) => (
+              <div className="panel small mono" key={`chg-${e.key}`}>
+                ~ {e.key}: {String(e.oldValue ?? "")} → {String(e.newValue ?? "")}
+              </div>
+            ))}
+            {diffResult.added.length === 0 &&
+              diffResult.removed.length === 0 &&
+              diffResult.changed.length === 0 && (
+                <div className="small muted">No differences between these versions.</div>
+              )}
+          </div>
+        )}
+      </Dialog>
+
+      <ImportEnvDialog
+        open={importEnvOpen}
+        slug={slug}
+        projectSlug={project.slug}
+        onClose={() => setImportEnvOpen(false)}
+        onImported={(saved) => {
+          toast.push({
+            title: "Imported .env",
+            description: `${saved.path} · v${saved.version}`,
+            variant: "success",
+          });
+          void load();
+          setSelectedId(saved.id);
+        }}
       />
 
       <Dialog
@@ -953,6 +1125,146 @@ function EditProjectDialog({
         <Icon name="info" size={13} />
         Slugs are stable so CLI and CI references keep working.
       </div>
+    </Dialog>
+  );
+}
+
+
+function ImportEnvDialog({
+  open,
+  slug,
+  projectSlug,
+  onClose,
+  onImported,
+}: {
+  open: boolean;
+  slug: string;
+  projectSlug: string;
+  onClose: () => void;
+  onImported: (saved: SecretView) => void;
+}) {
+  const [path, setPath] = useState("prod/app");
+  const [rawEnv, setRawEnv] = useState("");
+  const [defaultKind, setDefaultKind] = useState<KeyKind>("secret");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setRawEnv("");
+  }, [open]);
+
+  const submit = async () => {
+    setError(null);
+    const data: Record<string, unknown> = {};
+    const keyTypes: Record<string, KeyKind> = {};
+    for (const rawLine of rawEnv.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const clean = line.startsWith("export ") ? line.slice(7).trim() : line;
+      const eq = clean.indexOf("=");
+      if (eq <= 0) continue;
+      const k = clean.slice(0, eq).trim();
+      let v = clean.slice(eq + 1).trim();
+      if (
+        (v.startsWith('"') && v.endsWith('"')) ||
+        (v.startsWith("'") && v.endsWith("'"))
+      ) {
+        v = v.slice(1, -1);
+      }
+      if (k) {
+        data[k] = v;
+        keyTypes[k] = defaultKind;
+      }
+    }
+    if (!path.trim() || Object.keys(data).length === 0) {
+      setError("Provide a secret path and at least one KEY=VALUE line.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const existing = await clients.org.listSecrets(slug, projectSlug);
+      const match = existing.find((s) => s.path === path.trim());
+      const saved = match
+        ? await clients.org.updateSecret(slug, projectSlug, match.id, {
+            data,
+            keyTypes,
+          })
+        : await clients.org.createSecret(slug, projectSlug, {
+            path: path.trim(),
+            data,
+            keyTypes,
+          });
+      onImported(saved);
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      wide
+      title="Import .env"
+      description="Create or update a secret path from .env content."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" loading={busy} onClick={() => void submit()}>
+            Import
+          </Button>
+        </>
+      }
+    >
+      {error && (
+        <Banner tone="danger" icon="alert">
+          {error}
+        </Banner>
+      )}
+      <div className="row wrap">
+        <Field label="Secret path">
+          <Input
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            placeholder="prod/api"
+          />
+        </Field>
+        <Field label="Default key classification">
+          <Select
+            value={defaultKind}
+            onChange={(e) => setDefaultKind(e.target.value as KeyKind)}
+          >
+            <option value="secret">Secret (masked)</option>
+            <option value="env">Env (plain variable)</option>
+          </Select>
+        </Field>
+      </div>
+      <Field label="Upload .env file (optional)">
+        <input
+          type="file"
+          accept=".env,.txt,text/plain"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            if (f) setRawEnv(await f.text());
+          }}
+        />
+      </Field>
+      <Field label=".env contents">
+        <Textarea
+          className="mono"
+          style={{ minHeight: 160 }}
+          placeholder={"DATABASE_URL=postgres://...\nNODE_ENV=production"}
+          value={rawEnv}
+          onChange={(e) => setRawEnv(e.target.value)}
+        />
+      </Field>
     </Dialog>
   );
 }

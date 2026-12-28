@@ -15,8 +15,10 @@ import {
   encryptFields,
   errorMessage,
   generateSaltHex,
+  itemAAD,
   type DecryptedItem,
   type ItemFields,
+  type PortableItem,
   type VaultItem,
   type VaultItemType,
 } from "@lockkeep/core";
@@ -30,12 +32,12 @@ interface CreateInput {
   type: VaultItemType;
   name: string;
   fields: ItemFields;
+  favorite?: boolean;
+  archived?: boolean;
 }
 
 interface UpdateInput extends CreateInput {
   id: string;
-  favorite?: boolean;
-  archived?: boolean;
 }
 
 interface VaultApi {
@@ -45,6 +47,11 @@ interface VaultApi {
   items: DecryptedItem[];
   unlock: (password: string) => Promise<void>;
   setup: (password: string) => Promise<void>;
+  rotateMasterPassword: (
+    currentPassword: string,
+    newPassword: string,
+  ) => Promise<void>;
+  importItems: (entries: PortableItem[]) => Promise<number>;
   lock: () => void;
   create: (input: CreateInput) => Promise<DecryptedItem>;
   update: (input: UpdateInput) => Promise<void>;
@@ -56,7 +63,7 @@ interface VaultApi {
 const VaultContext = createContext<VaultApi | null>(null);
 
 export function VaultProvider({ children }: { children: ReactNode }) {
-  const { refreshMe } = useSession();
+  const { status, refreshMe } = useSession();
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [items, setItems] = useState<DecryptedItem[]>([]);
   const [busy, setBusy] = useState(false);
@@ -147,6 +154,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         name: input.name.trim(),
         metadata: metadataFor(input.type, input.fields),
         secret,
+        favorite: input.favorite,
+        archived: input.archived,
       });
       const decrypted = await decryptItem(created, current);
       setItems((prev) => [decrypted, ...prev]);
@@ -157,7 +166,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   const persist = useCallback(
     async (item: DecryptedItem, fields: ItemFields, current: CryptoKey) => {
-      const secret = await encryptFields(fields, current);
+      const secret = await encryptFields(fields, current, itemAAD(item.id));
       const updated = await api.updateItem(item.id, {
         type: item.type,
         name: item.name.trim(),
@@ -228,10 +237,87 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     [items, persist, requireKey],
   );
 
+  const rotateMasterPassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      if (newPassword.length < 12) {
+        throw new Error("New master password must be at least 12 characters.");
+      }
+      setBusy(true);
+      setBusyLabel("Re-encrypting vault…");
+      try {
+        const currentKDF = await api.getKDF();
+        const oldDerived = await deriveKeys(currentPassword, currentKDF);
+        const verified = await api.verifyVault(oldDerived.verificationHash);
+        const decryptedAll = await decryptItems(
+          verified.items,
+          oldDerived.encryptionKey,
+        );
+        if (decryptedAll.some((i) => i.corrupt)) {
+          throw new Error(
+            "One or more items failed to decrypt with the current master password.",
+          );
+        }
+
+        const policy = await api.cryptoPolicy();
+        const newKDF = { ...policy.kdfParams, salt: generateSaltHex() };
+        const newDerived = await deriveKeys(newPassword, newKDF);
+
+        const rotatedPayload = await Promise.all(
+          decryptedAll.map(async (item) => ({
+            id: item.id,
+            secret: await encryptFields(
+              item.fields,
+              newDerived.encryptionKey,
+              itemAAD(item.id),
+            ),
+          })),
+        );
+
+        await api.rotateVault({
+          currentVerificationHash: oldDerived.verificationHash,
+          newVerificationHash: newDerived.verificationHash,
+          kdfParams: newKDF,
+          items: rotatedPayload,
+        });
+
+        setEncryptionKey(newDerived.encryptionKey);
+        setItems(decryptedAll);
+        await refreshMe();
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshMe, setEncryptionKey],
+  );
+
+  const importItems = useCallback(
+    async (entries: PortableItem[]) => {
+      const current = requireKey();
+      let imported = 0;
+      for (const entry of entries) {
+        if (!entry.name.trim()) continue;
+        const secret = await encryptFields(entry.fields, current);
+        const created = await api.createItem({
+          type: entry.type,
+          name: entry.name.trim(),
+          metadata: entry.metadata ?? metadataFor(entry.type, entry.fields),
+          secret,
+          favorite: entry.favorite,
+          archived: entry.archived,
+        });
+        const decrypted = await decryptItem(created, current);
+        setItems((prev) => [decrypted, ...prev]);
+        imported++;
+      }
+      return imported;
+    },
+    [requireKey],
+  );
+
   // Lock the vault if the session disappears.
   useEffect(() => {
-    if (!api.tokens.get()) lock();
-  }, [lock]);
+    if (status !== "authed") lock();
+  }, [status, lock]);
 
   const value = useMemo<VaultApi>(
     () => ({
@@ -241,6 +327,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       items,
       unlock,
       setup,
+      rotateMasterPassword,
+      importItems,
       lock,
       create,
       update,
@@ -255,6 +343,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       items,
       unlock,
       setup,
+      rotateMasterPassword,
+      importItems,
       lock,
       create,
       update,

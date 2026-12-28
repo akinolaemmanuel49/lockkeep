@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Badge,
   Banner,
@@ -20,8 +20,9 @@ import { PageHeader } from "./Shell";
 function actionTone(action: string): "success" | "danger" | "accent" | "neutral" {
   if (action.includes("delete") || action.includes("remove") || action.includes("destroy"))
     return "danger";
-  if (action.includes("create") || action.includes("add")) return "success";
-  if (action.includes("update") || action.includes("role") || action.includes("write"))
+  if (action.includes("create") || action.includes("add") || action.includes("accept"))
+    return "success";
+  if (action.includes("update") || action.includes("role") || action.includes("write") || action.includes("rollback"))
     return "accent";
   return "neutral";
 }
@@ -33,6 +34,11 @@ function friendlyAction(action: string): string {
 }
 
 function actorLabel(event: AuditEvent): string {
+  if (event.actorName) {
+    return event.actorEmail
+      ? `${event.actorName} (${event.actorEmail})`
+      : event.actorName;
+  }
   if (!event.actorProfileId) return "System";
   return event.actorProfileId.slice(-8);
 }
@@ -41,38 +47,37 @@ export function AuditScreen() {
   const { current } = useOrgs();
   const slug = current?.organization.slug ?? "";
   const [events, setEvents] = useState<AuditEvent[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [limit, setLimit] = useState(100);
-  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(50);
+  const [offset, setOffset] = useState(0);
+  const [actionFilter, setActionFilter] = useState("");
+  const [resourceFilter, setResourceFilter] = useState("");
 
   const load = useCallback(async () => {
     if (!slug) return;
     setLoading(true);
     setError(null);
     try {
-      setEvents(await clients.org.listAudit(slug, limit));
+      const page = await clients.org.listAuditPage(slug, {
+        limit,
+        offset,
+        action: actionFilter.trim() || undefined,
+        resourceType: resourceFilter || undefined,
+      });
+      setEvents(page.events);
+      setTotal(page.total);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [slug, limit]);
+  }, [slug, limit, offset, actionFilter, resourceFilter]);
 
   useEffect(() => {
     void load();
   }, [load]);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return events;
-    return events.filter((e) =>
-      [e.action, e.resourceType, e.resourceId ?? "", e.actorProfileId ?? ""]
-        .join(" ")
-        .toLowerCase()
-        .includes(q),
-    );
-  }, [events, query]);
 
   return (
     <div className="page" style={{ maxWidth: 1080 }}>
@@ -86,8 +91,8 @@ export function AuditScreen() {
         }
       />
 
-      <div className="row wrap" style={{ marginBottom: 16 }}>
-        <div style={{ position: "relative", flex: "1 1 260px", maxWidth: 380 }}>
+      <div className="row wrap" style={{ marginBottom: 16, gap: 8 }}>
+        <div style={{ position: "relative", flex: "1 1 220px", maxWidth: 300 }}>
           <Icon
             name="search"
             size={14}
@@ -100,24 +105,48 @@ export function AuditScreen() {
             }}
           />
           <Input
-            placeholder="Filter events…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Exact action (e.g. secret.write)…"
+            value={actionFilter}
+            onChange={(e) => {
+              setOffset(0);
+              setActionFilter(e.target.value);
+            }}
             style={{ paddingLeft: 30 }}
           />
         </div>
         <Select
-          value={String(limit)}
-          onChange={(e) => setLimit(Number(e.target.value))}
-          style={{ width: 150 }}
+          value={resourceFilter}
+          onChange={(e) => {
+            setOffset(0);
+            setResourceFilter(e.target.value);
+          }}
+          style={{ width: 170 }}
         >
-          <option value="50">Last 50</option>
-          <option value="100">Last 100</option>
-          <option value="200">Last 200</option>
-          <option value="500">Last 500</option>
+          <option value="">All resources</option>
+          <option value="organization">Organization</option>
+          <option value="membership">Membership</option>
+          <option value="org_invite">Invite</option>
+          <option value="project">Project</option>
+          <option value="secret_path">Secret path</option>
+          <option value="service_token">Service token</option>
+          <option value="sync_target">Sync target</option>
+          <option value="oidc_policy">OIDC policy</option>
+        </Select>
+        <Select
+          value={String(limit)}
+          onChange={(e) => {
+            setOffset(0);
+            setLimit(Number(e.target.value));
+          }}
+          style={{ width: 130 }}
+        >
+          <option value="25">25 / page</option>
+          <option value="50">50 / page</option>
+          <option value="100">100 / page</option>
+          <option value="250">250 / page</option>
         </Select>
         <div className="grow" />
-        <Badge tone="neutral">{filtered.length} events</Badge>
+        <Badge tone="neutral">{total} total</Badge>
       </div>
 
       {error && (
@@ -134,19 +163,15 @@ export function AuditScreen() {
           <div className="center" style={{ padding: 44 }}>
             <Spinner label="Loading audit events…" />
           </div>
-        ) : filtered.length === 0 ? (
+        ) : events.length === 0 ? (
           <EmptyState
             icon="activity"
-            title={events.length === 0 ? "No activity yet" : "No matching events"}
-            description={
-              events.length === 0
-                ? "Actions in this organization will appear here."
-                : "Try a different filter."
-            }
+            title="No matching audit events"
+            description="Adjust filters or perform an action in this organization."
           />
         ) : (
           <div className="list">
-            {filtered.map((event) => (
+            {events.map((event) => (
               <div className="list-row" key={event.id}>
                 <span className="leading">
                   <Icon name="activity" size={14} />
@@ -165,7 +190,7 @@ export function AuditScreen() {
                   </div>
                 </div>
                 <div className="small subtle" style={{ textAlign: "right" }}>
-                  <div className="mono">{actorLabel(event)}</div>
+                  <div>{actorLabel(event)}</div>
                   <div title={formatDate(event.createdAt)}>
                     {formatRelative(event.createdAt)}
                   </div>
@@ -176,9 +201,31 @@ export function AuditScreen() {
         )}
       </Card>
 
-      <div className="small subtle row" style={{ marginTop: 14 }}>
-        <Icon name="lock" size={13} />
-        Audit metadata never includes secret values — only paths, ids and actions.
+      <div className="row" style={{ marginTop: 12 }}>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={offset === 0 || loading}
+          onClick={() => setOffset(Math.max(0, offset - limit))}
+        >
+          Previous
+        </Button>
+        <span className="small subtle">
+          Showing {total === 0 ? 0 : offset + 1}–{Math.min(offset + events.length, total)} of {total}
+        </span>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={offset + limit >= total || loading}
+          onClick={() => setOffset(offset + limit)}
+        >
+          Next
+        </Button>
+        <div className="grow" />
+        <div className="small subtle row">
+          <Icon name="lock" size={13} />
+          Audit metadata never includes secret values.
+        </div>
       </div>
     </div>
   );
