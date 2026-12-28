@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   CopyButton,
+  CornerToggle,
   Dialog,
   EmptyState,
   Icon,
@@ -367,6 +368,7 @@ export function VaultScreen() {
             />
           </div>
           <div className="spacer" />
+          <CornerToggle />
           <ThemeToggleButton />
           <Button variant="primary" icon="plus" onClick={openNew}>
             New item
@@ -485,6 +487,7 @@ export function VaultScreen() {
       <ItemEditorDialog
         open={editorOpen}
         editing={editing}
+        defaultType={filter.kind === "type" ? filter.type : "login"}
         onClose={() => setEditorOpen(false)}
       />
       <SettingsDialog
