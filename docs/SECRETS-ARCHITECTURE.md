@@ -48,8 +48,8 @@ Implemented in `packages/core/src/crypto.ts` (`deriveKeys`) and `lockkeep-backen
 - Non-sensitive `type`, `name`, and `metadata` (such as login `url` and `username` for list display and hostname matching) remain unencrypted so lists and extension host matching work without unlocking.
 
 ### Web App vs. Chrome Extension Session Handling
-- **Web App (`apps/personal`)**: Derives `encryptionKey` with `extractable: false` and keeps it only in React memory; refreshing the page locks the vault.
-- **Chrome Extension (`apps/personal-extension`)**: Derives `encryptionKey` with `{ extractable: true }` so the popup can persist the active session (`keyHex`, decrypted items, profile summary, `expiresAt`) in RAM-only `browser.storage.session` (30-minute rolling TTL, never written to disk). Locking or signing out clears the session immediately, and session messages reject content-script senders (`!sender.tab`).
+- **Web Apps (`apps/personal`, `apps/org`)**: Keep short-lived JWT access tokens in memory (`memoryTokens()`) and rotate sessions via `HttpOnly`, `SameSite=Lax` refresh cookies (`credentials: "include"`). `apps/personal` derives `encryptionKey` with `extractable: false` in React memory; refreshing the page locks the vault.
+- **Chrome Extension (`apps/personal-extension`)**: Derives `encryptionKey` with `{ extractable: true }` so the popup can persist the active session (`keyHex`, decrypted items, profile summary, `expiresAt`) in RAM-only `browser.storage.session` (30-minute rolling TTL, never written to disk). Pending credential captures are also kept out of `storage.local` with a 10-minute TTL, `LK_PENDING`/`LK_DISMISS_CAPTURE`/session messages reject content-script senders (`!sender.tab`), and the inline autofill menu uses a `closed` Shadow DOM with `event.isTrusted` checks and scheme/public-suffix-aware host matching.
 
 ---
 

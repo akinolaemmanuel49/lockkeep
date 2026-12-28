@@ -295,7 +295,8 @@ project-scoped service token (`Authorization: Bearer lk_svc_...`).
 | `npm run build:org` | Build the organization web app |
 | `npm run build:extension` | Build the extension |
 | `npm run typecheck` | Type-check every npm workspace |
-| `cd lockkeep-backend && go test ./...` | Run backend tests |
+| `npm test` | Run `@lockkeep/core` Vitest unit tests |
+| `cd lockkeep-backend && go test -race ./...` | Run backend race-checked tests |
 
 ### Make targets
 
@@ -326,20 +327,10 @@ Ports can be overridden: `make start PERSONAL_API_PORT=9000 ORG_API_PORT=9001`.
 
 ## Deployment
 
-`infra/docker-compose.yml` builds both services from
-`lockkeep-backend/Dockerfile` and expects an external `lockkeep-network`:
+`infra/docker-compose.yml` runs `mongo:7`, `personal-api` (port `8000`), and `org-api` (port `8001`) on an internal `lockkeep-net` network with healthchecks and non-root containers. Copy `.env.example` to `.env` at the repository root and set `JWT_SECRET`, `JWT_REFRESH_SECRET`, and `LOCKKEEP_KEK`, then run:
 
 ```bash
-docker network create lockkeep-network
-
-docker build -f lockkeep-backend/Dockerfile \
-  --build-arg SERVICE=personal-api -t lockkeep/personal-api lockkeep-backend
-docker build -f lockkeep-backend/Dockerfile \
-  --build-arg SERVICE=org-api -t lockkeep/org-api lockkeep-backend
-
-docker compose -f infra/docker-compose.yml up -d
+docker compose -f infra/docker-compose.yml up -d --build
 ```
 
-The Compose file maps personal to `8000` and org to `8001` and includes Traefik
-labels for `api.lockkeep.localhost`. Point the web apps at the matching public
-URLs when building for production.
+The Compose file includes Traefik labels for `api.lockkeep.localhost`. Point the web apps at the matching public URLs when building for production.
