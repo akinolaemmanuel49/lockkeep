@@ -4,15 +4,18 @@ package org
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/cisync"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/domain"
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/infrastructure/persistence/mongo"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/seal"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/store"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -25,11 +28,13 @@ var (
 	ErrProfileNotFound    = errors.New("no account found for that email")
 	ErrTokenNotFound      = errors.New("service token not found")
 	ErrSyncTargetNotFound = errors.New("sync target not found")
+	ErrInviteNotFound     = errors.New("invitation not found or expired")
 	ErrUnauthorizedToken  = errors.New("invalid or expired service token")
 	ErrForbidden          = errors.New("insufficient role for this action")
 	ErrConflict           = errors.New("already exists")
 	ErrInvalidInput       = errors.New("invalid input")
 	ErrOwnerImmutable     = errors.New("the organization owner cannot be changed here")
+	ErrVersionDestroyed   = errors.New("secret version has been destroyed")
 )
 
 var (
@@ -38,19 +43,41 @@ var (
 )
 
 type Service struct {
-	store         *store.Store
+	store         Repository
 	sealer        *seal.Sealer
 	syncProviders map[string]cisync.Provider
+	jwtSecret     []byte
+	jwksURL       string
+	jwks          *jwksCache
+	syncWG        sync.WaitGroup
+	syncLocksMu   sync.Mutex
+	syncLocks     map[bson.ObjectID]*sync.Mutex
 }
 
-func NewService(s *store.Store, sealer *seal.Sealer) *Service {
+func NewService(s Repository, sealer *seal.Sealer) *Service {
 	return &Service{
 		store:  s,
 		sealer: sealer,
 		syncProviders: map[string]cisync.Provider{
 			"github": cisync.NewGitHubProvider(),
 		},
+		jwksURL:   defaultGitHubJWKSURL,
+		jwks:      newJWKSCache(),
+		syncLocks: make(map[bson.ObjectID]*sync.Mutex),
 	}
+}
+
+func (s *Service) WithOIDC(jwtSecret []byte, jwksURL string) *Service {
+	s.jwtSecret = jwtSecret
+	if strings.TrimSpace(jwksURL) != "" {
+		s.jwksURL = strings.TrimSpace(jwksURL)
+	}
+	return s
+}
+
+// Wait blocks until all background auto-sync goroutines have completed.
+func (s *Service) Wait() {
+	s.syncWG.Wait()
 }
 
 // ─── DTOs ─────────────────────────────────────────────────────────────────
@@ -237,6 +264,10 @@ func (s *Service) DeleteOrg(ctx context.Context, profileID bson.ObjectID, slug s
 		_, _ = s.store.DeleteSecretPathsByProject(ctx, p.ID)
 		_ = s.store.DeleteProject(ctx, p.ID)
 	}
+	_, _ = s.store.DeleteServiceTokensByOrg(ctx, org.ID)
+	_, _ = s.store.DeleteSyncTargetsByOrg(ctx, org.ID)
+	_, _ = s.store.DeleteOrgInvitesByOrg(ctx, org.ID)
+	_, _ = s.store.DeleteOIDCPoliciesByOrg(ctx, org.ID)
 	_, _ = s.store.DeleteMembershipsByOrg(ctx, org.ID)
 	s.audit(ctx, &org.ID, &profileID, "org.delete", "organization", org.ID.Hex(), nil)
 	return s.store.DeleteOrganization(ctx, org.ID)
@@ -514,6 +545,7 @@ func (s *Service) UpdateProject(ctx context.Context, profileID bson.ObjectID, or
 		if err := s.store.UpdateProject(ctx, p.ID, set); err != nil {
 			return nil, err
 		}
+		s.audit(ctx, &org.ID, &profileID, "project.update", "project", p.ID.Hex(), nil)
 	}
 	return s.store.FindProjectByID(ctx, p.ID, org.ID)
 }
@@ -534,6 +566,7 @@ func (s *Service) DeleteProject(ctx context.Context, profileID bson.ObjectID, or
 	_, _ = s.store.DeleteSecretPathsByProject(ctx, p.ID)
 	_, _ = s.store.DeleteServiceTokensByProject(ctx, p.ID)
 	_, _ = s.store.DeleteSyncTargetsByProject(ctx, p.ID)
+	_, _ = s.store.DeleteOIDCPoliciesByProject(ctx, p.ID)
 	if err := s.store.DeleteProject(ctx, p.ID); err != nil {
 		return err
 	}
@@ -544,7 +577,7 @@ func (s *Service) DeleteProject(ctx context.Context, profileID bson.ObjectID, or
 // ─── Secrets (KV v2) ──────────────────────────────────────────────────────
 
 func (s *Service) ListSecrets(ctx context.Context, profileID bson.ObjectID, orgSlug, projectSlug, prefix string) ([]domain.SecretPath, error) {
-	org, _, err := s.actor(ctx, profileID, orgSlug, domain.PermSecretRead)
+	org, _, err := s.actor(ctx, profileID, slugOr(orgSlug), domain.PermSecretRead)
 	if err != nil {
 		return nil, err
 	}
@@ -555,14 +588,24 @@ func (s *Service) ListSecrets(ctx context.Context, profileID bson.ObjectID, orgS
 	if p == nil {
 		return nil, ErrProjectNotFound
 	}
-	paths, err := s.store.ListSecretPaths(ctx, p.ID, prefix)
+	paths, err := s.store.ListSecretPaths(ctx, p.ID, "")
 	if err != nil {
 		return nil, err
 	}
-	if paths == nil {
-		paths = []domain.SecretPath{}
+	cleanPrefix := strings.Trim(strings.TrimSpace(prefix), "/")
+	if cleanPrefix == "" {
+		if paths == nil {
+			return []domain.SecretPath{}, nil
+		}
+		return paths, nil
 	}
-	return paths, nil
+	filtered := make([]domain.SecretPath, 0, len(paths))
+	for _, item := range paths {
+		if matchPathPrefix(item.Path, cleanPrefix) {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered, nil
 }
 
 type SecretInput struct {
@@ -655,7 +698,7 @@ func (s *Service) GetSecret(ctx context.Context, profileID bson.ObjectID, orgSlu
 		return nil, ErrSecretNotFound
 	}
 	data := map[string]any{}
-	if err := s.sealer.OpenJSON(org.ID, pathDoc.ID, v.Version, v.Ciphertext, v.Nonce, &data); err != nil {
+	if err := s.sealer.OpenJSONVersioned(org.ID, pathDoc.ID, v.Version, v.KeyVersion, v.Ciphertext, v.Nonce, &data); err != nil {
 		return nil, err
 	}
 	s.audit(ctx, &org.ID, &profileID, "secret.read", "secret_path", pathDoc.ID.Hex(), bson.M{"path": pathDoc.Path, "version": v.Version})
@@ -678,20 +721,33 @@ func (s *Service) UpdateSecret(ctx context.Context, profileID bson.ObjectID, org
 	if !ok {
 		return nil, ErrInvalidInput
 	}
-	pathDoc, err := s.store.FindSecretPathByID(ctx, id, p.ID)
-	if err != nil {
-		return nil, err
-	}
-	if pathDoc == nil {
-		return nil, ErrSecretNotFound
-	}
 	if len(in.Data) == 0 {
 		return nil, ErrInvalidInput
 	}
-	next := pathDoc.LatestVersion + 1
-	if err := s.writeVersion(ctx, pathDoc, next, in.Data, profileID); err != nil {
+
+	var pathDoc *domain.SecretPath
+	var next int
+	for attempt := 0; attempt < 3; attempt++ {
+		pathDoc, err = s.store.FindSecretPathByID(ctx, id, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if pathDoc == nil {
+			return nil, ErrSecretNotFound
+		}
+		next = pathDoc.LatestVersion + 1
+		err = s.writeVersion(ctx, pathDoc, next, in.Data, profileID)
+		if err == nil {
+			break
+		}
+		if !isDuplicateKeyErr(err) {
+			return nil, err
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
+
 	ktSource := pathDoc.KeyTypes
 	if in.KeyTypes != nil {
 		ktSource = in.KeyTypes
@@ -717,6 +773,220 @@ func (s *Service) UpdateSecret(ctx context.Context, profileID bson.ObjectID, org
 	s.audit(ctx, &org.ID, &profileID, "secret.write", "secret_path", pathDoc.ID.Hex(), bson.M{"path": pathDoc.Path, "version": next})
 	s.triggerAutoSync(org, p, pathDoc.Path)
 	return s.view(ctx, pathDoc, next, in.Data, pathDoc.Metadata)
+}
+
+func (s *Service) RollbackSecret(ctx context.Context, profileID bson.ObjectID, orgSlug, projectSlug, pathID string, targetVersion int) (*SecretView, error) {
+	org, _, err := s.actor(ctx, profileID, orgSlug, domain.PermSecretWrite)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.store.FindProjectBySlug(ctx, org.ID, projectSlug)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, ErrProjectNotFound
+	}
+	id, ok := objectID(pathID)
+	if !ok || targetVersion <= 0 {
+		return nil, ErrInvalidInput
+	}
+	pathDoc, err := s.store.FindSecretPathByID(ctx, id, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	if pathDoc == nil {
+		return nil, ErrSecretNotFound
+	}
+	targetVerDoc, err := s.store.FindSecretVersion(ctx, pathDoc.ID, targetVersion)
+	if err != nil {
+		return nil, err
+	}
+	if targetVerDoc == nil {
+		return nil, ErrSecretNotFound
+	}
+	if targetVerDoc.Destroyed {
+		return nil, ErrVersionDestroyed
+	}
+	data := map[string]any{}
+	if err := s.sealer.OpenJSONVersioned(org.ID, pathDoc.ID, targetVerDoc.Version, targetVerDoc.KeyVersion, targetVerDoc.Ciphertext, targetVerDoc.Nonce, &data); err != nil {
+		return nil, err
+	}
+
+	var next int
+	for attempt := 0; attempt < 3; attempt++ {
+		pathDoc, err = s.store.FindSecretPathByID(ctx, id, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if pathDoc == nil {
+			return nil, ErrSecretNotFound
+		}
+		next = pathDoc.LatestVersion + 1
+		err = s.writeVersion(ctx, pathDoc, next, data, profileID)
+		if err == nil {
+			break
+		}
+		if !isDuplicateKeyErr(err) {
+			return nil, err
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	normalizedKT := normalizeKeyTypes(data, pathDoc.KeyTypes)
+	if err := s.store.UpdateSecretPath(ctx, pathDoc.ID, bson.M{
+		"current_version": next,
+		"latest_version":  next,
+		"key_types":       normalizedKT,
+		"updated_by":      profileID,
+	}); err != nil {
+		return nil, err
+	}
+	pathDoc.CurrentVersion = next
+	pathDoc.LatestVersion = next
+	pathDoc.KeyTypes = normalizedKT
+	pathDoc.UpdatedAt = time.Now()
+	s.audit(ctx, &org.ID, &profileID, "secret.rollback", "secret_path", pathDoc.ID.Hex(), bson.M{
+		"path":          pathDoc.Path,
+		"targetVersion": targetVersion,
+		"version":       next,
+	})
+	s.triggerAutoSync(org, p, pathDoc.Path)
+	return s.view(ctx, pathDoc, next, data, pathDoc.Metadata)
+}
+
+func (s *Service) DestroySecretVersion(ctx context.Context, profileID bson.ObjectID, orgSlug, projectSlug, pathID string, version int) error {
+	org, _, err := s.actor(ctx, profileID, orgSlug, domain.PermSecretDelete)
+	if err != nil {
+		return err
+	}
+	p, err := s.store.FindProjectBySlug(ctx, org.ID, projectSlug)
+	if err != nil {
+		return err
+	}
+	if p == nil {
+		return ErrProjectNotFound
+	}
+	id, ok := objectID(pathID)
+	if !ok || version <= 0 {
+		return ErrInvalidInput
+	}
+	pathDoc, err := s.store.FindSecretPathByID(ctx, id, p.ID)
+	if err != nil {
+		return err
+	}
+	if pathDoc == nil {
+		return ErrSecretNotFound
+	}
+	if version == pathDoc.CurrentVersion {
+		return ErrInvalidInput
+	}
+	v, err := s.store.FindSecretVersion(ctx, pathDoc.ID, version)
+	if err != nil {
+		return err
+	}
+	if v == nil {
+		return ErrSecretNotFound
+	}
+	if err := s.store.DestroySecretVersion(ctx, v.ID); err != nil {
+		return err
+	}
+	s.audit(ctx, &org.ID, &profileID, "secret.version_destroy", "secret_path", pathDoc.ID.Hex(), bson.M{
+		"path":    pathDoc.Path,
+		"version": version,
+	})
+	return nil
+}
+
+type DiffEntry struct {
+	Key      string `json:"key"`
+	OldValue any    `json:"oldValue,omitempty"`
+	NewValue any    `json:"newValue,omitempty"`
+}
+
+type SecretDiff struct {
+	FromVersion int         `json:"fromVersion"`
+	ToVersion   int         `json:"toVersion"`
+	Added       []DiffEntry `json:"added"`
+	Removed     []DiffEntry `json:"removed"`
+	Changed     []DiffEntry `json:"changed"`
+	Unchanged   []string    `json:"unchanged"`
+}
+
+func (s *Service) DiffSecretVersions(ctx context.Context, profileID bson.ObjectID, orgSlug, projectSlug, pathID string, fromVer, toVer int) (*SecretDiff, error) {
+	org, _, err := s.actor(ctx, profileID, orgSlug, domain.PermSecretRead)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.store.FindProjectBySlug(ctx, org.ID, projectSlug)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, ErrProjectNotFound
+	}
+	id, ok := objectID(pathID)
+	if !ok || fromVer <= 0 || toVer <= 0 {
+		return nil, ErrInvalidInput
+	}
+	pathDoc, err := s.store.FindSecretPathByID(ctx, id, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	if pathDoc == nil {
+		return nil, ErrSecretNotFound
+	}
+	vFrom, err := s.store.FindSecretVersion(ctx, pathDoc.ID, fromVer)
+	if err != nil {
+		return nil, err
+	}
+	vTo, err := s.store.FindSecretVersion(ctx, pathDoc.ID, toVer)
+	if err != nil {
+		return nil, err
+	}
+	if vFrom == nil || vTo == nil {
+		return nil, ErrSecretNotFound
+	}
+	if vFrom.Destroyed || vTo.Destroyed {
+		return nil, ErrVersionDestroyed
+	}
+	dataFrom := map[string]any{}
+	if err := s.sealer.OpenJSONVersioned(org.ID, pathDoc.ID, vFrom.Version, vFrom.KeyVersion, vFrom.Ciphertext, vFrom.Nonce, &dataFrom); err != nil {
+		return nil, err
+	}
+	dataTo := map[string]any{}
+	if err := s.sealer.OpenJSONVersioned(org.ID, pathDoc.ID, vTo.Version, vTo.KeyVersion, vTo.Ciphertext, vTo.Nonce, &dataTo); err != nil {
+		return nil, err
+	}
+
+	diff := &SecretDiff{
+		FromVersion: fromVer,
+		ToVersion:   toVer,
+		Added:       []DiffEntry{},
+		Removed:     []DiffEntry{},
+		Changed:     []DiffEntry{},
+		Unchanged:   []string{},
+	}
+	for k, newVal := range dataTo {
+		oldVal, exists := dataFrom[k]
+		if !exists {
+			diff.Added = append(diff.Added, DiffEntry{Key: k, NewValue: newVal})
+			continue
+		}
+		if stringifyValue(oldVal) != stringifyValue(newVal) {
+			diff.Changed = append(diff.Changed, DiffEntry{Key: k, OldValue: oldVal, NewValue: newVal})
+		} else {
+			diff.Unchanged = append(diff.Unchanged, k)
+		}
+	}
+	for k, oldVal := range dataFrom {
+		if _, exists := dataTo[k]; !exists {
+			diff.Removed = append(diff.Removed, DiffEntry{Key: k, OldValue: oldVal})
+		}
+	}
+	return diff, nil
 }
 
 func (s *Service) DeleteSecret(ctx context.Context, profileID bson.ObjectID, orgSlug, projectSlug, pathID string) error {
@@ -785,12 +1055,32 @@ func (s *Service) ListVersions(ctx context.Context, profileID bson.ObjectID, org
 	return out, nil
 }
 
+type AuditEventView struct {
+	ID             bson.ObjectID  `json:"id"`
+	OrganizationID *bson.ObjectID `json:"organizationId,omitempty"`
+	ActorProfileID *bson.ObjectID `json:"actorProfileId,omitempty"`
+	ActorName      string         `json:"actorName,omitempty"`
+	ActorEmail     string         `json:"actorEmail,omitempty"`
+	Action         string         `json:"action"`
+	ResourceType   string         `json:"resourceType"`
+	ResourceID     string         `json:"resourceId,omitempty"`
+	Metadata       bson.M         `json:"metadata,omitempty"`
+	CreatedAt      time.Time      `json:"createdAt"`
+}
+
+type AuditPage struct {
+	Events []AuditEventView `json:"events"`
+	Total  int64            `json:"total"`
+	Limit  int              `json:"limit"`
+	Offset int              `json:"offset"`
+}
+
 func (s *Service) ListAudit(ctx context.Context, profileID bson.ObjectID, orgSlug string, limit int) ([]domain.AuditEvent, error) {
 	org, _, err := s.actor(ctx, profileID, orgSlug, domain.PermOrgManage)
 	if err != nil {
 		return nil, err
 	}
-	events, err := s.store.ListAudit(ctx, org.ID, limit)
+	events, _, err := s.store.ListAuditFiltered(ctx, org.ID, store.AuditFilter{Limit: limit})
 	if err != nil {
 		return nil, err
 	}
@@ -798,6 +1088,396 @@ func (s *Service) ListAudit(ctx context.Context, profileID bson.ObjectID, orgSlu
 		events = []domain.AuditEvent{}
 	}
 	return events, nil
+}
+
+func (s *Service) ListAuditPage(ctx context.Context, profileID bson.ObjectID, orgSlug string, filter store.AuditFilter) (*AuditPage, error) {
+	org, _, err := s.actor(ctx, profileID, orgSlug, domain.PermOrgManage)
+	if err != nil {
+		return nil, err
+	}
+	if filter.Limit <= 0 {
+		filter.Limit = 50
+	}
+	if filter.Limit > 500 {
+		filter.Limit = 500
+	}
+	if filter.Offset < 0 {
+		filter.Offset = 0
+	}
+	events, total, err := s.store.ListAuditFiltered(ctx, org.ID, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	actorIDSet := make(map[bson.ObjectID]struct{})
+	var actorIDs []bson.ObjectID
+	for _, ev := range events {
+		if ev.ActorProfileID != nil {
+			if _, seen := actorIDSet[*ev.ActorProfileID]; !seen {
+				actorIDSet[*ev.ActorProfileID] = struct{}{}
+				actorIDs = append(actorIDs, *ev.ActorProfileID)
+			}
+		}
+	}
+
+	profileByID := make(map[bson.ObjectID]domain.Profile)
+	emailByAccount := make(map[bson.ObjectID]string)
+	if len(actorIDs) > 0 {
+		profiles, _ := s.store.FindProfilesByIDs(ctx, actorIDs)
+		var accIDs []bson.ObjectID
+		for _, p := range profiles {
+			profileByID[p.ID] = p
+			accIDs = append(accIDs, p.AccountID)
+		}
+		if len(accIDs) > 0 {
+			accounts, _ := s.store.FindAccountsByIDs(ctx, accIDs)
+			for _, a := range accounts {
+				emailByAccount[a.ID] = a.Email
+			}
+		}
+	}
+
+	views := make([]AuditEventView, 0, len(events))
+	for _, ev := range events {
+		v := AuditEventView{
+			ID:             ev.ID,
+			OrganizationID: ev.OrganizationID,
+			ActorProfileID: ev.ActorProfileID,
+			Action:         ev.Action,
+			ResourceType:   ev.ResourceType,
+			ResourceID:     ev.ResourceID,
+			Metadata:       ev.Metadata,
+			CreatedAt:      ev.CreatedAt,
+		}
+		if ev.ActorProfileID != nil {
+			if p, ok := profileByID[*ev.ActorProfileID]; ok {
+				v.ActorName = p.DisplayName
+				v.ActorEmail = emailByAccount[p.AccountID]
+			}
+		}
+		views = append(views, v)
+	}
+	return &AuditPage{Events: views, Total: total, Limit: filter.Limit, Offset: filter.Offset}, nil
+}
+
+// ─── Invites, ownership transfer & KEK rewrap ─────────────────────────────
+
+type CreateInviteInput struct {
+	Email         string         `json:"email"`
+	Role          domain.OrgRole `json:"role"`
+	ExpiresInDays int            `json:"expiresInDays"`
+}
+
+type CreatedInvite struct {
+	Invite *domain.OrgInvite `json:"invite"`
+	Token  string            `json:"token"`
+}
+
+type PendingInviteView struct {
+	ID        string         `json:"id"`
+	OrgID     string         `json:"orgId"`
+	OrgName   string         `json:"orgName"`
+	OrgSlug   string         `json:"orgSlug"`
+	Role      domain.OrgRole `json:"role"`
+	ExpiresAt time.Time      `json:"expiresAt"`
+	CreatedAt time.Time      `json:"createdAt"`
+}
+
+func (s *Service) CreateInvite(ctx context.Context, actorID bson.ObjectID, slug string, in CreateInviteInput) (*CreatedInvite, error) {
+	org, _, err := s.actor(ctx, actorID, slug, domain.PermMemberManage)
+	if err != nil {
+		return nil, err
+	}
+	if !in.Role.Valid() || in.Role == domain.OrgRoleOwner {
+		return nil, ErrInvalidInput
+	}
+	days := in.ExpiresInDays
+	if days <= 0 {
+		days = 7
+	}
+	if days > 30 {
+		days = 30
+	}
+	email := strings.ToLower(strings.TrimSpace(in.Email))
+
+	rawBuf := make([]byte, 24)
+	if _, err := rand.Read(rawBuf); err != nil {
+		return nil, err
+	}
+	rawToken := "lk_inv_" + hex.EncodeToString(rawBuf)
+	sum := sha256.Sum256([]byte(rawToken))
+	now := time.Now()
+	inv := &domain.OrgInvite{
+		ID:             bson.NewObjectID(),
+		OrganizationID: org.ID,
+		Email:          email,
+		Role:           in.Role,
+		TokenHash:      hex.EncodeToString(sum[:]),
+		InvitedBy:      actorID,
+		ExpiresAt:      now.Add(time.Duration(days) * 24 * time.Hour),
+		CreatedAt:      now,
+	}
+	if err := s.store.CreateOrgInvite(ctx, inv); err != nil {
+		return nil, err
+	}
+	s.audit(ctx, &org.ID, &actorID, "invite.create", "org_invite", inv.ID.Hex(), bson.M{"role": inv.Role})
+	return &CreatedInvite{Invite: inv, Token: rawToken}, nil
+}
+
+func (s *Service) ListInvites(ctx context.Context, actorID bson.ObjectID, slug string) ([]domain.OrgInvite, error) {
+	org, _, err := s.actor(ctx, actorID, slug, domain.PermMemberManage)
+	if err != nil {
+		return nil, err
+	}
+	invites, err := s.store.ListOrgInvites(ctx, org.ID)
+	if err != nil {
+		return nil, err
+	}
+	if invites == nil {
+		invites = []domain.OrgInvite{}
+	}
+	return invites, nil
+}
+
+func (s *Service) RevokeInvite(ctx context.Context, actorID bson.ObjectID, slug, inviteID string) error {
+	org, _, err := s.actor(ctx, actorID, slug, domain.PermMemberManage)
+	if err != nil {
+		return err
+	}
+	id, ok := objectID(inviteID)
+	if !ok {
+		return ErrInvalidInput
+	}
+	inv, err := s.store.FindOrgInviteByID(ctx, id, org.ID)
+	if err != nil {
+		return err
+	}
+	if inv == nil {
+		return ErrInviteNotFound
+	}
+	if inv.RevokedAt == nil {
+		if err := s.store.RevokeOrgInvite(ctx, inv.ID, time.Now()); err != nil {
+			return err
+		}
+	}
+	s.audit(ctx, &org.ID, &actorID, "invite.revoke", "org_invite", inv.ID.Hex(), nil)
+	return nil
+}
+
+func (s *Service) ListPendingInvites(ctx context.Context, email string) ([]PendingInviteView, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" {
+		return []PendingInviteView{}, nil
+	}
+	invites, err := s.store.ListPendingInvitesByEmail(ctx, email, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if len(invites) == 0 {
+		return []PendingInviteView{}, nil
+	}
+	orgIDs := make([]bson.ObjectID, 0, len(invites))
+	for _, inv := range invites {
+		orgIDs = append(orgIDs, inv.OrganizationID)
+	}
+	orgs, err := s.store.FindOrganizationsByIDs(ctx, orgIDs)
+	if err != nil {
+		return nil, err
+	}
+	orgMap := make(map[bson.ObjectID]domain.Organization, len(orgs))
+	for _, o := range orgs {
+		orgMap[o.ID] = o
+	}
+	out := make([]PendingInviteView, 0, len(invites))
+	for _, inv := range invites {
+		o, ok := orgMap[inv.OrganizationID]
+		if !ok {
+			continue
+		}
+		out = append(out, PendingInviteView{
+			ID:        inv.ID.Hex(),
+			OrgID:     o.ID.Hex(),
+			OrgName:   o.Name,
+			OrgSlug:   o.Slug,
+			Role:      inv.Role,
+			ExpiresAt: inv.ExpiresAt,
+			CreatedAt: inv.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+func (s *Service) AcceptInvite(ctx context.Context, profileID bson.ObjectID, callerEmail, rawToken string) (*OrgSummary, error) {
+	inv, err := s.resolveValidInvite(ctx, callerEmail, rawToken)
+	if err != nil {
+		return nil, err
+	}
+	org, err := s.store.FindOrganizationByID(ctx, inv.OrganizationID)
+	if err != nil || org == nil {
+		return nil, ErrOrgNotFound
+	}
+	existing, err := s.store.FindMembership(ctx, org.ID, profileID)
+	if err != nil {
+		return nil, err
+	}
+	role := inv.Role
+	if existing == nil {
+		m := &domain.Membership{
+			ID:             bson.NewObjectID(),
+			OrganizationID: org.ID,
+			ProfileID:      profileID,
+			Role:           inv.Role,
+		}
+		if err := s.store.CreateMembership(ctx, m); err != nil {
+			return nil, err
+		}
+	} else {
+		role = existing.Role
+	}
+	_ = s.store.MarkOrgInviteAccepted(ctx, inv.ID, time.Now())
+	s.audit(ctx, &org.ID, &profileID, "invite.accept", "org_invite", inv.ID.Hex(), bson.M{"role": role})
+	return &OrgSummary{Organization: org, Role: role}, nil
+}
+
+func (s *Service) DeclineInvite(ctx context.Context, profileID bson.ObjectID, callerEmail, rawToken string) error {
+	inv, err := s.resolveValidInvite(ctx, callerEmail, rawToken)
+	if err != nil {
+		return err
+	}
+	if err := s.store.RevokeOrgInvite(ctx, inv.ID, time.Now()); err != nil {
+		return err
+	}
+	s.audit(ctx, &inv.OrganizationID, &profileID, "invite.decline", "org_invite", inv.ID.Hex(), nil)
+	return nil
+}
+
+func (s *Service) resolveValidInvite(ctx context.Context, callerEmail, rawToken string) (*domain.OrgInvite, error) {
+	rawToken = strings.TrimSpace(rawToken)
+	if rawToken == "" {
+		return nil, ErrInviteNotFound
+	}
+	sum := sha256.Sum256([]byte(rawToken))
+	inv, err := s.store.FindOrgInviteByHash(ctx, hex.EncodeToString(sum[:]))
+	if err != nil {
+		return nil, err
+	}
+	if inv == nil || inv.RevokedAt != nil || inv.AcceptedAt != nil || time.Now().After(inv.ExpiresAt) {
+		return nil, ErrInviteNotFound
+	}
+	if inv.Email != "" && !strings.EqualFold(inv.Email, strings.TrimSpace(callerEmail)) {
+		return nil, ErrForbidden
+	}
+	return inv, nil
+}
+
+func (s *Service) TransferOwnership(ctx context.Context, actorID bson.ObjectID, slug, targetProfileID string) error {
+	org, actorMembership, err := s.actor(ctx, actorID, slug, domain.PermOrgDelete)
+	if err != nil {
+		return err
+	}
+	targetID, ok := objectID(targetProfileID)
+	if !ok || targetID == actorID {
+		return ErrInvalidInput
+	}
+	targetMembership, err := s.store.FindMembership(ctx, org.ID, targetID)
+	if err != nil {
+		return err
+	}
+	if targetMembership == nil {
+		return ErrProfileNotFound
+	}
+	if err := s.store.UpdateMembershipRole(ctx, targetMembership.ID, domain.OrgRoleOwner); err != nil {
+		return err
+	}
+	if err := s.store.UpdateMembershipRole(ctx, actorMembership.ID, domain.OrgRoleAdmin); err != nil {
+		return err
+	}
+	s.audit(ctx, &org.ID, &actorID, "org.transfer_ownership", "organization", org.ID.Hex(), bson.M{
+		"newOwner": targetID.Hex(),
+		"oldOwner": actorID.Hex(),
+	})
+	return nil
+}
+
+type RewrapResult struct {
+	VersionsRewrapped    int `json:"versionsRewrapped"`
+	SyncTargetsRewrapped int `json:"syncTargetsRewrapped"`
+	CurrentKeyVersion    int `json:"currentKeyVersion"`
+}
+
+func (s *Service) RewrapOrgSecrets(ctx context.Context, actorID bson.ObjectID, slug string) (*RewrapResult, error) {
+	org, _, err := s.actor(ctx, actorID, slug, domain.PermOrgManage)
+	if err != nil {
+		return nil, err
+	}
+	curVer := s.sealer.CurrentVersion()
+	versions, err := s.store.ListSecretVersionsByOrg(ctx, org.ID)
+	if err != nil {
+		return nil, err
+	}
+	var versionsCount, targetsCount int
+	for _, v := range versions {
+		kv := v.KeyVersion
+		if kv <= 0 {
+			kv = 1
+		}
+		if kv == curVer {
+			continue
+		}
+		data := map[string]any{}
+		if err := s.sealer.OpenJSONVersioned(org.ID, v.SecretPathID, v.Version, kv, v.Ciphertext, v.Nonce, &data); err != nil {
+			return nil, err
+		}
+		ct, nonce, newKV, err := s.sealer.SealJSONVersioned(org.ID, v.SecretPathID, v.Version, data)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.store.UpdateSecretVersionCiphertext(ctx, v.ID, newKV, ct, nonce); err != nil {
+			return nil, err
+		}
+		versionsCount++
+	}
+
+	targets, err := s.store.ListSyncTargetsByOrg(ctx, org.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range targets {
+		kv := t.KeyVersion
+		if kv <= 0 {
+			kv = 1
+		}
+		if kv == curVer {
+			continue
+		}
+		var cred map[string]string
+		if err := s.sealer.OpenJSONVersioned(org.ID, t.ID, 1, kv, t.CredentialCiphertext, t.CredentialNonce, &cred); err != nil {
+			return nil, err
+		}
+		ct, nonce, newKV, err := s.sealer.SealJSONVersioned(org.ID, t.ID, 1, cred)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.store.UpdateSyncTarget(ctx, t.ID, bson.M{
+			"key_version":           newKV,
+			"credential_ciphertext": ct,
+			"credential_nonce":      nonce,
+		}); err != nil {
+			return nil, err
+		}
+		targetsCount++
+	}
+
+	s.audit(ctx, &org.ID, &actorID, "org.rewrap", "organization", org.ID.Hex(), bson.M{
+		"versionsRewrapped":    versionsCount,
+		"syncTargetsRewrapped": targetsCount,
+		"keyVersion":           curVer,
+	})
+	return &RewrapResult{
+		VersionsRewrapped:    versionsCount,
+		SyncTargetsRewrapped: targetsCount,
+		CurrentKeyVersion:    curVer,
+	}, nil
 }
 
 // ─── Internals ────────────────────────────────────────────────────────────
@@ -821,7 +1501,7 @@ func (s *Service) actor(ctx context.Context, profileID bson.ObjectID, slug strin
 }
 
 func (s *Service) writeVersion(ctx context.Context, path *domain.SecretPath, version int, data map[string]any, profileID bson.ObjectID) error {
-	ciphertext, nonce, err := s.sealer.SealJSON(path.OrganizationID, path.ID, version, data)
+	ciphertext, nonce, keyVersion, err := s.sealer.SealJSONVersioned(path.OrganizationID, path.ID, version, data)
 	if err != nil {
 		return err
 	}
@@ -833,6 +1513,7 @@ func (s *Service) writeVersion(ctx context.Context, path *domain.SecretPath, ver
 		SecretPathID:   path.ID,
 		Path:           path.Path,
 		Version:        version,
+		KeyVersion:     keyVersion,
 		Ciphertext:     ciphertext,
 		Nonce:          nonce,
 		DataHash:       hex.EncodeToString(sum[:]),
@@ -841,6 +1522,15 @@ func (s *Service) writeVersion(ctx context.Context, path *domain.SecretPath, ver
 	}
 	return s.store.CreateSecretVersion(ctx, doc)
 }
+
+func isDuplicateKeyErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	return errors.Is(err, mongo.ErrAlreadyExists) || strings.Contains(err.Error(), "E11000")
+}
+
+func slugOr(s string) string { return s }
 
 func (s *Service) view(_ context.Context, path *domain.SecretPath, version int, data map[string]any, metadata bson.M) (*SecretView, error) {
 	return &SecretView{
