@@ -1,6 +1,7 @@
-import { hostOf, matchItemToHost, type DecryptedItem, type LoginFields } from "@lockkeep/core";
+import { matchItemToHost, type DecryptedItem, type LoginFields } from "@lockkeep/core";
 import {
   CAPTURE_KEY,
+  CAPTURE_TTL_MS,
   SESSION_KEY,
   SESSION_TTL_MS,
   type AutofillCandidate,
@@ -10,18 +11,42 @@ import {
 } from "../lib/messages";
 
 export default defineBackground(() => {
-  const captureStorage = browser.storage.session ?? browser.storage.local;
+  // Never fall back to disk-backed storage.local for plaintext captures or vault keys.
+  let memoryCaptures: CapturedLogin[] = [];
   let memorySession: VaultSession | null = null;
 
+  function pruneExpiredCaptures(list: CapturedLogin[]): CapturedLogin[] {
+    const cutoff = Date.now() - CAPTURE_TTL_MS;
+    return list.filter((c) => {
+      const ts = Date.parse(c.capturedAt);
+      return Number.isFinite(ts) && ts >= cutoff;
+    });
+  }
+
   async function readCaptures(): Promise<CapturedLogin[]> {
-    const raw = await captureStorage.get(CAPTURE_KEY);
-    const list = raw[CAPTURE_KEY];
-    return Array.isArray(list) ? (list as CapturedLogin[]) : [];
+    let list: CapturedLogin[];
+    if (browser.storage.session) {
+      const raw = await browser.storage.session.get(CAPTURE_KEY);
+      const val = raw[CAPTURE_KEY];
+      list = Array.isArray(val) ? (val as CapturedLogin[]) : [];
+    } else {
+      list = memoryCaptures;
+    }
+    const fresh = pruneExpiredCaptures(list);
+    if (fresh.length !== list.length) {
+      await writeCaptures(fresh);
+    }
+    return fresh;
   }
 
   async function writeCaptures(list: CapturedLogin[]): Promise<void> {
-    await captureStorage.set({ [CAPTURE_KEY]: list });
-    await updateBadge(list.length);
+    const fresh = pruneExpiredCaptures(list);
+    if (browser.storage.session) {
+      await browser.storage.session.set({ [CAPTURE_KEY]: fresh });
+    } else {
+      memoryCaptures = fresh;
+    }
+    await updateBadge(fresh.length);
   }
 
   async function writeSession(session: VaultSession | null): Promise<void> {
@@ -61,16 +86,19 @@ export default defineBackground(() => {
     return session;
   }
 
-  function hostsMatch(a: string, b: string): boolean {
-    if (!a || !b) return false;
-    return a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
-  }
-
-  function itemMatchesHost(item: DecryptedItem, host: string): boolean {
-    if (item.type !== "login" || item.archived) return false;
-    if (matchItemToHost(item, host)) return true;
+  function itemMatchesUrl(item: DecryptedItem, targetUrl: string): boolean {
+    if (item.type !== "login" || item.archived || item.corrupt || !targetUrl) {
+      return false;
+    }
+    if (matchItemToHost(item, targetUrl)) return true;
     const fieldUrl = (item.fields as LoginFields).url;
-    return hostsMatch(host, hostOf(typeof fieldUrl === "string" ? fieldUrl : ""));
+    if (typeof fieldUrl === "string" && fieldUrl.trim()) {
+      return matchItemToHost(
+        { type: "login", metadata: { url: fieldUrl } },
+        targetUrl,
+      );
+    }
+    return false;
   }
 
   function isTrustedExtensionSender(
@@ -123,11 +151,19 @@ export default defineBackground(() => {
       }
 
       if (message?.type === "LK_PENDING") {
+        if (!isTrustedExtensionSender(sender)) {
+          sendResponse({ captures: [] });
+          return false;
+        }
         void readCaptures().then((list) => sendResponse({ captures: list }));
         return true;
       }
 
       if (message?.type === "LK_DISMISS_CAPTURE") {
+        if (!isTrustedExtensionSender(sender)) {
+          sendResponse({ ok: false });
+          return false;
+        }
         void (async () => {
           const list = await readCaptures();
           await writeCaptures(list.filter((c) => c.id !== message.id));
@@ -183,7 +219,7 @@ export default defineBackground(() => {
       }
 
       if (message?.type === "LK_QUERY_LOGINS") {
-        const host = hostOf(sender.tab?.url);
+        const tabUrl = sender.tab?.url ?? "";
         void (async () => {
           const session = await readSession(false);
           if (!session) {
@@ -191,7 +227,7 @@ export default defineBackground(() => {
             return;
           }
           const logins: AutofillCandidate[] = session.items
-            .filter((item) => itemMatchesHost(item, host))
+            .filter((item) => itemMatchesUrl(item, tabUrl))
             .sort((a, b) => a.name.localeCompare(b.name))
             .map((item) => ({
               id: item.id,
@@ -204,7 +240,7 @@ export default defineBackground(() => {
       }
 
       if (message?.type === "LK_GET_CREDENTIAL") {
-        const host = hostOf(sender.tab?.url);
+        const tabUrl = sender.tab?.url ?? "";
         void (async () => {
           const session = await readSession(true);
           if (!session) {
@@ -213,7 +249,7 @@ export default defineBackground(() => {
           }
           const item = session.items.find(
             (candidate) =>
-              candidate.id === message.id && itemMatchesHost(candidate, host),
+              candidate.id === message.id && itemMatchesUrl(candidate, tabUrl),
           );
           if (!item) {
             sendResponse({ ok: false });

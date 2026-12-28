@@ -88,5 +88,6 @@ export type RuntimeMessage =
   | GetCredentialMessage;
 
 export const CAPTURE_KEY = "lockkeep.pendingCaptures";
+export const CAPTURE_TTL_MS = 10 * 60 * 1000;
 export const SESSION_KEY = "lockkeep.vaultSession";
 export const SESSION_TTL_MS = 30 * 60 * 1000;

@@ -269,7 +269,7 @@ function createAutofillController() {
     host.setAttribute("data-lockkeep-autofill", "");
     host.style.cssText =
       "position:fixed;z-index:2147483647;top:0;left:0;width:0;height:0;pointer-events:none;";
-    shadow = host.attachShadow({ mode: "open" });
+    shadow = host.attachShadow({ mode: "closed" });
 
     const style = document.createElement("style");
     style.textContent = DROPDOWN_CSS;
@@ -395,6 +395,7 @@ function createAutofillController() {
         updateActiveHighlight();
       });
       btn.addEventListener("mousedown", (e) => {
+        if (!e.isTrusted) return;
         e.preventDefault();
         e.stopPropagation();
         void selectCandidate(candidate);
