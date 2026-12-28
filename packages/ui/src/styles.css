@@ -44,9 +44,38 @@
   --radius: 10px;
   --radius-lg: 14px;
   --radius-xl: 20px;
+  --radius-pill: 999px;
+  --radius-circle: 50%;
+  --radius-brand: 9px;
+  --radius-card: 13px;
 
   --sidebar-width: 264px;
   --topbar-height: 60px;
+}
+
+:root[data-corners="sharp"] {
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-pill: 0px;
+  --radius-circle: 0px;
+  --radius-brand: 0px;
+  --radius-card: 0px;
+}
+
+:root[data-density="compact"] .page {
+  padding: 18px 20px 36px;
+}
+:root[data-density="compact"] .card-body {
+  padding: 12px 14px;
+}
+:root[data-density="compact"] .list-row {
+  padding: 7px 12px;
+}
+:root[data-density="compact"] .nav-item {
+  padding: 6px 8px;
 }
 
 :root[data-theme="dark"] {
@@ -97,6 +126,21 @@
   --accent: #7c3aed;
   --accent-hover: #6d28d9;
   --accent-weak: #f3ecfe;
+}
+:root[data-theme="dark"][data-product="org"] {
+  --accent: #a78bfa;
+  --accent-hover: #c4b5fd;
+  --accent-weak: #241b3a;
+}
+:root[data-product="admin"] {
+  --accent: #0d9488;
+  --accent-hover: #0f766e;
+  --accent-weak: #e6f7f5;
+}
+:root[data-theme="dark"][data-product="admin"] {
+  --accent: #2dd4bf;
+  --accent-hover: #5eead4;
+  --accent-weak: #102a27;
 }
 :root[data-theme="dark"][data-product="org"] {
   --accent: #a78bfa;
@@ -315,7 +359,7 @@ textarea {
 .brand-mark {
   width: 30px;
   height: 30px;
-  border-radius: 9px;
+  border-radius: var(--radius-brand);
   background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #000));
   color: var(--accent-contrast);
   display: grid;
@@ -592,7 +636,7 @@ textarea {
   width: 38px;
   height: 22px;
   flex: 0 0 auto;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border-strong);
   background: var(--surface-3);
   position: relative;
@@ -611,7 +655,7 @@ textarea {
   left: 2px;
   width: 16px;
   height: 16px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: #fff;
   box-shadow: var(--shadow-xs);
   transition: transform 140ms ease;
@@ -698,7 +742,7 @@ textarea {
   align-items: center;
   gap: 4px;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 11.5px;
   font-weight: 600;
   border: 1px solid transparent;
@@ -729,7 +773,7 @@ textarea {
   content: "";
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: currentColor;
   display: inline-block;
 }
@@ -737,7 +781,7 @@ textarea {
 .avatar {
   width: 30px;
   height: 30px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   display: inline-grid;
   place-items: center;
   font-size: 12px;
@@ -800,7 +844,7 @@ textarea {
 .list-row .leading {
   width: 32px;
   height: 32px;
-  border-radius: 9px;
+  border-radius: var(--radius-brand);
   display: grid;
   place-items: center;
   background: var(--surface-2);
@@ -979,7 +1023,7 @@ dialog.dialog-wide {
 .spinner {
   width: 16px;
   height: 16px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
   border-top-color: currentColor;
   animation: spin 700ms linear infinite;
@@ -1003,7 +1047,7 @@ dialog.dialog-wide {
 .empty .empty-icon {
   width: 46px;
   height: 46px;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
   color: var(--text-subtle);
   display: grid;
@@ -1159,7 +1203,7 @@ dialog.dialog-wide {
 .auth-feature .fi {
   width: 30px;
   height: 30px;
-  border-radius: 9px;
+  border-radius: var(--radius-brand);
   background: rgb(255 255 255 / 0.1);
   display: grid;
   place-items: center;
@@ -1225,7 +1269,7 @@ dialog.dialog-wide {
 .type-dot {
   width: 9px;
   height: 9px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   flex: 0 0 auto;
 }
 .type-login {
@@ -1257,7 +1301,7 @@ dialog.dialog-wide {
 .detail-icon {
   width: 46px;
   height: 46px;
-  border-radius: 13px;
+  border-radius: var(--radius-card);
   background: var(--accent-weak);
   color: var(--accent);
   display: grid;
@@ -1327,7 +1371,7 @@ dialog.dialog-wide {
 .org-badge {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--accent-weak);
   color: var(--accent);
   font-weight: 700;

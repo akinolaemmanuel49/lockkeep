@@ -4,6 +4,7 @@ import {
   Badge,
   Banner,
   Button,
+  CornerToggle,
   Icon,
   IconButton,
   Menu,
@@ -199,6 +200,7 @@ export function Shell({
               {orgName}
             </span>
           </div>
+          <CornerToggle />
           <ThemeToggle />
           <Button
             size="sm"

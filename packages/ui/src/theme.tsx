@@ -10,17 +10,26 @@ import {
 import { Icon } from "./icons";
 
 export type ThemeMode = "light" | "dark" | "system";
-export type Product = "personal" | "org";
+export type CornerStyle = "rounded" | "sharp";
+export type DensityMode = "comfortable" | "compact";
+export type Product = "personal" | "org" | "admin";
 
 interface ThemeApi {
   mode: ThemeMode;
   resolved: "light" | "dark";
   setMode: (mode: ThemeMode) => void;
   cycle: () => void;
+  corners: CornerStyle;
+  setCorners: (corners: CornerStyle) => void;
+  toggleCorners: () => void;
+  density: DensityMode;
+  setDensity: (density: DensityMode) => void;
 }
 
 const ThemeContext = createContext<ThemeApi | null>(null);
 const STORAGE_KEY = "lockkeep.theme";
+const CORNERS_KEY = "lockkeep.corners";
+const DENSITY_KEY = "lockkeep.density";
 
 function systemTheme(): "light" | "dark" {
   if (typeof window === "undefined") return "light";
@@ -37,14 +46,32 @@ function readMode(): ThemeMode {
     : "system";
 }
 
+function readCorners(): CornerStyle {
+  if (typeof localStorage === "undefined") return "rounded";
+  const stored = localStorage.getItem(CORNERS_KEY);
+  return stored === "rounded" || stored === "sharp" ? stored : "rounded";
+}
+
+function readDensity(): DensityMode {
+  if (typeof localStorage === "undefined") return "comfortable";
+  const stored = localStorage.getItem(DENSITY_KEY);
+  return stored === "comfortable" || stored === "compact"
+    ? stored
+    : "comfortable";
+}
+
 export function ThemeProvider({
   children,
   product,
+  uiSettingsUrl,
 }: {
   children: ReactNode;
   product: Product;
+  uiSettingsUrl?: string;
 }) {
   const [mode, setModeState] = useState<ThemeMode>(readMode);
+  const [corners, setCornersState] = useState<CornerStyle>(readCorners);
+  const [density, setDensityState] = useState<DensityMode>(readDensity);
   const [system, setSystem] = useState<"light" | "dark">(systemTheme);
 
   useEffect(() => {
@@ -54,12 +81,45 @@ export function ThemeProvider({
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
+  useEffect(() => {
+    if (!uiSettingsUrl) return;
+    let cancelled = false;
+    void fetch(uiSettingsUrl, { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          data: {
+            corners?: CornerStyle;
+            defaultTheme?: ThemeMode;
+            density?: DensityMode;
+          } | null,
+        ) => {
+          if (cancelled || !data) return;
+          if (!localStorage.getItem(STORAGE_KEY) && data.defaultTheme) {
+            setModeState(data.defaultTheme);
+          }
+          if (!localStorage.getItem(CORNERS_KEY) && data.corners) {
+            setCornersState(data.corners);
+          }
+          if (!localStorage.getItem(DENSITY_KEY) && data.density) {
+            setDensityState(data.density);
+          }
+        },
+      )
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [uiSettingsUrl]);
+
   const resolved = mode === "system" ? system : mode;
 
   useEffect(() => {
     document.documentElement.dataset.theme = resolved;
     document.documentElement.dataset.product = product;
-  }, [resolved, product]);
+    document.documentElement.dataset.corners = corners;
+    document.documentElement.dataset.density = density;
+  }, [resolved, product, corners, density]);
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);
@@ -72,9 +132,33 @@ export function ThemeProvider({
     );
   }, [mode, setMode]);
 
+  const setCorners = useCallback((next: CornerStyle) => {
+    setCornersState(next);
+    localStorage.setItem(CORNERS_KEY, next);
+  }, []);
+
+  const toggleCorners = useCallback(() => {
+    setCorners(corners === "rounded" ? "sharp" : "rounded");
+  }, [corners, setCorners]);
+
+  const setDensity = useCallback((next: DensityMode) => {
+    setDensityState(next);
+    localStorage.setItem(DENSITY_KEY, next);
+  }, []);
+
   const value = useMemo(
-    () => ({ mode, resolved, setMode, cycle }),
-    [mode, resolved, setMode, cycle],
+    () => ({
+      mode,
+      resolved,
+      setMode,
+      cycle,
+      corners,
+      setCorners,
+      toggleCorners,
+      density,
+      setDensity,
+    }),
+    [mode, resolved, setMode, cycle, corners, setCorners, toggleCorners, density, setDensity],
   );
 
   return (
@@ -106,6 +190,22 @@ export function ThemeToggle() {
       aria-label={`Theme: ${label}`}
     >
       <Icon name={icon} size={16} />
+    </button>
+  );
+}
+
+export function CornerToggle() {
+  const { corners, toggleCorners } = useTheme();
+  const isSharp = corners === "sharp";
+  return (
+    <button
+      type="button"
+      className="btn btn-ghost btn-sm"
+      onClick={toggleCorners}
+      title={`Corners: ${corners} — click to toggle`}
+      aria-label={`Corners: ${corners}`}
+    >
+      {isSharp ? "Sharp" : "Rounded"}
     </button>
   );
 }
