@@ -2,6 +2,7 @@ package personal
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 
@@ -46,19 +47,29 @@ func (h *Handler) Login(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	if !res.MFARequired && res.RefreshToken != "" {
+		h.setRefreshCookie(c, res.RefreshToken)
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *Handler) LoginMFA(c *gin.Context) {
+	var in MFALoginInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpapi.Fail(c, http.StatusBadRequest, "invalid_input", "invalid request body")
+		return
+	}
+	res, err := h.svc.CompleteMFALogin(c.Request.Context(), in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
 	h.setRefreshCookie(c, res.RefreshToken)
 	c.JSON(http.StatusOK, res)
 }
 
 func (h *Handler) Refresh(c *gin.Context) {
-	token, _ := c.Cookie(refreshCookie)
-	if token == "" {
-		var body struct {
-			RefreshToken string `json:"refresh_token"`
-		}
-		_ = c.ShouldBindJSON(&body)
-		token = body.RefreshToken
-	}
+	token := h.extractRefreshToken(c)
 	if token == "" {
 		httpapi.Fail(c, http.StatusUnauthorized, "unauthorized", "missing refresh token")
 		return
@@ -70,6 +81,16 @@ func (h *Handler) Refresh(c *gin.Context) {
 	}
 	h.setRefreshCookie(c, res.RefreshToken)
 	c.JSON(http.StatusOK, res)
+}
+
+func (h *Handler) Logout(c *gin.Context) {
+	token := h.extractRefreshToken(c)
+	if err := h.svc.Logout(c.Request.Context(), token); err != nil {
+		fail(c, err)
+		return
+	}
+	h.clearRefreshCookie(c)
+	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
 func (h *Handler) Me(c *gin.Context) {
@@ -117,7 +138,74 @@ func (h *Handler) ChangePassword(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	h.clearRefreshCookie(c)
 	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+func (h *Handler) SetupMFA(c *gin.Context) {
+	accountID, _, ok := ids(c)
+	if !ok {
+		return
+	}
+	res, err := h.svc.SetupMFA(c.Request.Context(), accountID)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *Handler) EnableMFA(c *gin.Context) {
+	accountID, _, ok := ids(c)
+	if !ok {
+		return
+	}
+	var in EnableMFAInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpapi.Fail(c, http.StatusBadRequest, "invalid_input", "invalid request body")
+		return
+	}
+	res, err := h.svc.EnableMFA(c.Request.Context(), accountID, in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *Handler) DisableMFA(c *gin.Context) {
+	accountID, _, ok := ids(c)
+	if !ok {
+		return
+	}
+	var in DisableMFAInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpapi.Fail(c, http.StatusBadRequest, "invalid_input", "invalid request body")
+		return
+	}
+	if err := h.svc.DisableMFA(c.Request.Context(), accountID, in); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+func (h *Handler) RegenerateRecoveryCodes(c *gin.Context) {
+	accountID, _, ok := ids(c)
+	if !ok {
+		return
+	}
+	var in DisableMFAInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpapi.Fail(c, http.StatusBadRequest, "invalid_input", "invalid request body")
+		return
+	}
+	codes, err := h.svc.RegenerateRecoveryCodes(c.Request.Context(), accountID, in)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"recoveryCodes": codes})
 }
 
 func (h *Handler) GetKDF(c *gin.Context) {
@@ -144,6 +232,23 @@ func (h *Handler) SetupVault(c *gin.Context) {
 		return
 	}
 	if err := h.svc.SetupVault(c.Request.Context(), profileID, in); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+func (h *Handler) RotateVault(c *gin.Context) {
+	_, profileID, ok := ids(c)
+	if !ok {
+		return
+	}
+	var in RotateVaultInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpapi.Fail(c, http.StatusBadRequest, "invalid_input", "invalid request body")
+		return
+	}
+	if err := h.svc.RotateVault(c.Request.Context(), profileID, in); err != nil {
 		fail(c, err)
 		return
 	}
@@ -269,10 +374,27 @@ func (h *Handler) CryptoPolicy(c *gin.Context) {
 	})
 }
 
+func (h *Handler) extractRefreshToken(c *gin.Context) string {
+	if token, err := c.Cookie(refreshCookie); err == nil && token != "" {
+		return token
+	}
+	var body struct {
+		RefreshToken string `json:"refresh_token"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	return strings.TrimSpace(body.RefreshToken)
+}
+
 func (h *Handler) setRefreshCookie(c *gin.Context, token string) {
 	secure := strings.HasPrefix(c.Request.Header.Get("X-Forwarded-Proto"), "https") || c.Request.TLS != nil
 	c.SetSameSite(http.SameSiteLaxMode)
 	c.SetCookie(refreshCookie, token, 7*24*60*60, "/", "", secure, true)
+}
+
+func (h *Handler) clearRefreshCookie(c *gin.Context) {
+	secure := strings.HasPrefix(c.Request.Header.Get("X-Forwarded-Proto"), "https") || c.Request.TLS != nil
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(refreshCookie, "", -1, "/", "", secure, true)
 }
 
 func ids(c *gin.Context) (bson.ObjectID, bson.ObjectID, bool) {
@@ -297,15 +419,24 @@ func fail(c *gin.Context, err error) {
 		httpapi.Fail(c, http.StatusUnauthorized, "invalid_credentials", err.Error())
 	case errors.Is(err, ErrInvalidVaultPass):
 		httpapi.Fail(c, http.StatusUnauthorized, "invalid_vault_password", err.Error())
+	case errors.Is(err, ErrInvalidMFACode):
+		httpapi.Fail(c, http.StatusUnauthorized, "invalid_mfa_code", err.Error())
 	case errors.Is(err, ErrUnauthorized):
 		httpapi.Fail(c, http.StatusUnauthorized, "unauthorized", err.Error())
 	case errors.Is(err, ErrNotFound):
 		httpapi.Fail(c, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, ErrVaultNotSetup):
 		httpapi.Fail(c, http.StatusConflict, "vault_not_setup", err.Error())
-	case errors.Is(err, ErrInvalidInput):
+	case errors.Is(err, ErrVaultAlreadyExists):
+		httpapi.Fail(c, http.StatusConflict, "vault_already_exists", err.Error())
+	case errors.Is(err, ErrMFAAlreadyEnabled):
+		httpapi.Fail(c, http.StatusConflict, "mfa_already_enabled", err.Error())
+	case errors.Is(err, ErrMFANotEnabled):
+		httpapi.Fail(c, http.StatusConflict, "mfa_not_enabled", err.Error())
+	case errors.Is(err, ErrInvalidInput), errors.Is(err, ErrPasswordTooShort):
 		httpapi.Fail(c, http.StatusBadRequest, "invalid_input", err.Error())
 	default:
-		httpapi.Fail(c, http.StatusBadRequest, "request_failed", err.Error())
+		log.Printf("personal-api internal error: %v", err)
+		httpapi.Fail(c, http.StatusInternalServerError, "internal_error", "internal server error")
 	}
 }

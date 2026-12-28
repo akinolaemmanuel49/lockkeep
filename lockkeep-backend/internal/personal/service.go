@@ -5,13 +5,17 @@ package personal
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
 
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/auth"
+	appcrypto "github.com/akinolaemmanuel49/lockkeep-backend/internal/crypto"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/domain"
-	"github.com/akinolaemmanuel49/lockkeep-backend/internal/store"
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/seal"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -20,26 +24,73 @@ var (
 	ErrEmailTaken         = errors.New("email already registered")
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrInvalidInput       = errors.New("invalid input")
+	ErrPasswordTooShort   = errors.New("password must be at least 8 characters")
 	ErrUnauthorized       = errors.New("unauthorized")
 	ErrNotFound           = errors.New("not found")
 	ErrVaultNotSetup      = errors.New("vault has not been set up")
+	ErrVaultAlreadyExists = errors.New("vault is already set up")
 	ErrInvalidVaultPass   = errors.New("invalid vault password")
+	ErrMFARequired        = errors.New("two-factor authentication required")
+	ErrInvalidMFACode     = errors.New("invalid two-factor authentication code")
+	ErrMFAAlreadyEnabled  = errors.New("two-factor authentication is already enabled")
+	ErrMFANotEnabled      = errors.New("two-factor authentication is not enabled")
 )
 
-type Service struct {
-	store *store.Store
-	jwt   *auth.Manager
+// Repository defines the persistence operations required by the personal service.
+// *store.Store satisfies this interface.
+type Repository interface {
+	CreateAccount(ctx context.Context, a *domain.Account) error
+	FindAccountByEmail(ctx context.Context, email string) (*domain.Account, error)
+	FindAccountByID(ctx context.Context, id bson.ObjectID) (*domain.Account, error)
+	TouchLogin(ctx context.Context, id bson.ObjectID) error
+	UpdateAccountPassword(ctx context.Context, id bson.ObjectID, hash string) error
+	UpdateAccountTOTP(ctx context.Context, id bson.ObjectID, enabled bool, ciphertext, nonce []byte, recoveryHashes []string) error
+
+	CreateRefreshSession(ctx context.Context, rs *domain.RefreshSession) error
+	FindRefreshSessionByHash(ctx context.Context, hash string) (*domain.RefreshSession, error)
+	MarkRefreshSessionReplaced(ctx context.Context, id, replacedBy bson.ObjectID, at time.Time) error
+	RevokeRefreshSession(ctx context.Context, id bson.ObjectID, at time.Time) error
+	RevokeRefreshFamily(ctx context.Context, familyID string, at time.Time) error
+	RevokeAllAccountRefreshSessions(ctx context.Context, accountID bson.ObjectID, at time.Time) error
+
+	CreateProfile(ctx context.Context, p *domain.Profile) error
+	FindProfileByAccount(ctx context.Context, accountID bson.ObjectID) (*domain.Profile, error)
+	FindProfileByID(ctx context.Context, id bson.ObjectID) (*domain.Profile, error)
+	UpdateProfile(ctx context.Context, id bson.ObjectID, set bson.M) error
+
+	UpsertVault(ctx context.Context, v *domain.PersonalVault) error
+	FindVault(ctx context.Context, profileID bson.ObjectID) (*domain.PersonalVault, error)
+	CreateVaultItem(ctx context.Context, item *domain.VaultItem) error
+	ListVaultItems(ctx context.Context, profileID bson.ObjectID) ([]domain.VaultItem, error)
+	FindVaultItem(ctx context.Context, id, profileID bson.ObjectID) (*domain.VaultItem, error)
+	UpdateVaultItem(ctx context.Context, item *domain.VaultItem) error
+	DeleteVaultItem(ctx context.Context, id, profileID bson.ObjectID) error
 }
 
-func NewService(s *store.Store, jwt *auth.Manager) *Service {
-	return &Service{store: s, jwt: jwt}
+type Service struct {
+	store      Repository
+	jwt        *auth.Manager
+	totpSealer *seal.Sealer
+}
+
+func NewService(s Repository, jwt *auth.Manager, totpKey ...[]byte) *Service {
+	var key []byte
+	if len(totpKey) > 0 && len(totpKey[0]) > 0 {
+		key = totpKey[0]
+	} else if jwt != nil && len(jwt.Secret()) > 0 {
+		key, _ = appcrypto.DeriveKey(jwt.Secret(), nil, "lockkeep:totp:v1", 32)
+	}
+	sealer, _ := seal.New(key)
+	return &Service{store: s, jwt: jwt, totpSealer: sealer}
 }
 
 type AuthResult struct {
-	Account      *domain.Account `json:"account"`
-	Profile      *domain.Profile `json:"profile"`
-	AccessToken  string          `json:"access_token"`
-	RefreshToken string          `json:"refresh_token"`
+	Account      *domain.Account `json:"account,omitempty"`
+	Profile      *domain.Profile `json:"profile,omitempty"`
+	AccessToken  string          `json:"access_token,omitempty"`
+	RefreshToken string          `json:"refresh_token,omitempty"`
+	MFARequired  bool            `json:"mfa_required,omitempty"`
+	MFAToken     string          `json:"mfa_token,omitempty"`
 }
 
 type RegisterInput struct {
@@ -55,7 +106,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (*AuthResult, 
 		return nil, ErrInvalidInput
 	}
 	if len(in.Password) < 8 {
-		return nil, errors.New("password must be at least 8 characters")
+		return nil, ErrPasswordTooShort
 	}
 	if in.DisplayName == "" {
 		in.DisplayName = strings.Split(in.Email, "@")[0]
@@ -98,7 +149,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (*AuthResult, 
 		return nil, err
 	}
 
-	return s.issue(account, profile)
+	return s.issue(ctx, account, profile, "")
 }
 
 type LoginInput struct {
@@ -117,6 +168,16 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (*AuthResult, error)
 	if err := bcrypt.CompareHashAndPassword([]byte(account.PasswordHash), []byte(in.Password)); err != nil {
 		return nil, ErrInvalidCredentials
 	}
+	if account.TOTPEnabled {
+		mfaToken, err := s.jwt.GenerateMFAToken(account.ID.Hex())
+		if err != nil {
+			return nil, err
+		}
+		return &AuthResult{
+			MFARequired: true,
+			MFAToken:    mfaToken,
+		}, nil
+	}
 	profile, err := s.store.FindProfileByAccount(ctx, account.ID)
 	if err != nil {
 		return nil, err
@@ -125,11 +186,16 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (*AuthResult, error)
 		return nil, ErrNotFound
 	}
 	_ = s.store.TouchLogin(ctx, account.ID)
-	return s.issue(account, profile)
+	return s.issue(ctx, account, profile, "")
 }
 
-func (s *Service) Refresh(ctx context.Context, refreshToken string) (*AuthResult, error) {
-	accountIDHex, err := s.jwt.ValidateRefresh(refreshToken)
+type MFALoginInput struct {
+	MFAToken string `json:"mfa_token"`
+	Code     string `json:"code"`
+}
+
+func (s *Service) CompleteMFALogin(ctx context.Context, in MFALoginInput) (*AuthResult, error) {
+	accountIDHex, err := s.jwt.ValidateMFAToken(strings.TrimSpace(in.MFAToken))
 	if err != nil {
 		return nil, ErrUnauthorized
 	}
@@ -144,6 +210,58 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (*AuthResult
 	if account == nil || account.Status != domain.AccountStatusActive {
 		return nil, ErrUnauthorized
 	}
+	if !account.TOTPEnabled {
+		return nil, ErrMFANotEnabled
+	}
+	if err := s.verifyAccountMFACode(ctx, account, in.Code, true); err != nil {
+		return nil, err
+	}
+	profile, err := s.store.FindProfileByAccount(ctx, account.ID)
+	if err != nil {
+		return nil, err
+	}
+	if profile == nil {
+		return nil, ErrNotFound
+	}
+	_ = s.store.TouchLogin(ctx, account.ID)
+	return s.issue(ctx, account, profile, "")
+}
+
+func (s *Service) Refresh(ctx context.Context, refreshToken string) (*AuthResult, error) {
+	accountIDHex, _, err := s.jwt.ValidateRefreshWithJTI(refreshToken)
+	if err != nil {
+		return nil, ErrUnauthorized
+	}
+	accountID, ok := auth.ObjectID(accountIDHex)
+	if !ok {
+		return nil, ErrUnauthorized
+	}
+
+	tokenHash := hashToken(refreshToken)
+	session, err := s.store.FindRefreshSessionByHash(ctx, tokenHash)
+	if err != nil {
+		return nil, err
+	}
+	if session == nil {
+		return nil, ErrUnauthorized
+	}
+	now := time.Now()
+	if session.RevokedAt != nil || session.ReplacedBy != nil {
+		// Replay of a rotated or revoked refresh token: revoke entire family.
+		_ = s.store.RevokeRefreshFamily(ctx, session.FamilyID, now)
+		return nil, ErrUnauthorized
+	}
+	if now.After(session.ExpiresAt) {
+		return nil, ErrUnauthorized
+	}
+
+	account, err := s.store.FindAccountByID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if account == nil || account.Status != domain.AccountStatusActive {
+		return nil, ErrUnauthorized
+	}
 	profile, err := s.store.FindProfileByAccount(ctx, account.ID)
 	if err != nil {
 		return nil, err
@@ -151,10 +269,32 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (*AuthResult
 	if profile == nil {
 		return nil, ErrUnauthorized
 	}
-	return s.issue(account, profile)
+
+	res, newSessionID, err := s.issueSession(ctx, account, profile, session.FamilyID)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.store.MarkRefreshSessionReplaced(ctx, session.ID, newSessionID, now)
+	return res, nil
 }
 
-func (s *Service) issue(a *domain.Account, p *domain.Profile) (*AuthResult, error) {
+func (s *Service) Logout(ctx context.Context, refreshToken string) error {
+	if strings.TrimSpace(refreshToken) == "" {
+		return nil
+	}
+	session, err := s.store.FindRefreshSessionByHash(ctx, hashToken(refreshToken))
+	if err != nil || session == nil {
+		return err
+	}
+	return s.store.RevokeRefreshSession(ctx, session.ID, time.Now())
+}
+
+func (s *Service) issue(ctx context.Context, a *domain.Account, p *domain.Profile, familyID string) (*AuthResult, error) {
+	res, _, err := s.issueSession(ctx, a, p, familyID)
+	return res, err
+}
+
+func (s *Service) issueSession(ctx context.Context, a *domain.Account, p *domain.Profile, familyID string) (*AuthResult, bson.ObjectID, error) {
 	access, refresh, err := s.jwt.GeneratePair(auth.Claims{
 		AccountID:   a.ID.Hex(),
 		ProfileID:   p.ID.Hex(),
@@ -162,9 +302,24 @@ func (s *Service) issue(a *domain.Account, p *domain.Profile) (*AuthResult, erro
 		DisplayName: p.DisplayName,
 	})
 	if err != nil {
-		return nil, err
+		return nil, bson.ObjectID{}, err
 	}
-	return &AuthResult{Account: a, Profile: p, AccessToken: access, RefreshToken: refresh}, nil
+	if familyID == "" {
+		familyID = randomFamilyID()
+	}
+	now := time.Now()
+	rs := &domain.RefreshSession{
+		ID:        bson.NewObjectID(),
+		AccountID: a.ID,
+		TokenHash: hashToken(refresh),
+		FamilyID:  familyID,
+		ExpiresAt: now.Add(s.jwt.RefreshTTL()),
+		CreatedAt: now,
+	}
+	if err := s.store.CreateRefreshSession(ctx, rs); err != nil {
+		return nil, bson.ObjectID{}, err
+	}
+	return &AuthResult{Account: a, Profile: p, AccessToken: access, RefreshToken: refresh}, rs.ID, nil
 }
 
 type MeResult struct {
@@ -250,14 +405,169 @@ func (s *Service) ChangePassword(ctx context.Context, accountID bson.ObjectID, i
 		return ErrInvalidCredentials
 	}
 	if len(in.NewPassword) < 8 {
-		return errors.New("new password must be at least 8 characters")
+		return ErrPasswordTooShort
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(in.NewPassword), bcrypt.DefaultCost)
 	if err != nil {
 		return err
 	}
-	return s.store.UpdateAccountPassword(ctx, accountID, string(hash))
+	if err := s.store.UpdateAccountPassword(ctx, accountID, string(hash)); err != nil {
+		return err
+	}
+	_ = s.store.RevokeAllAccountRefreshSessions(ctx, accountID, time.Now())
+	return nil
 }
+
+// ─── Account 2FA (TOTP) ───────────────────────────────────────────────────
+
+type MFASetupResult struct {
+	Secret          string `json:"secret"`
+	ProvisioningURI string `json:"provisioningUri"`
+}
+
+func (s *Service) SetupMFA(ctx context.Context, accountID bson.ObjectID) (*MFASetupResult, error) {
+	account, err := s.store.FindAccountByID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if account == nil {
+		return nil, ErrNotFound
+	}
+	if account.TOTPEnabled {
+		return nil, ErrMFAAlreadyEnabled
+	}
+	secret, err := auth.GenerateTOTPSecret()
+	if err != nil {
+		return nil, err
+	}
+	ct, nonce, err := s.totpSealer.SealBytes("totp", account.ID, []byte(secret))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.UpdateAccountTOTP(ctx, account.ID, false, ct, nonce, nil); err != nil {
+		return nil, err
+	}
+	return &MFASetupResult{
+		Secret:          secret,
+		ProvisioningURI: auth.TOTPProvisioningURI("LockKeep", account.Email, secret),
+	}, nil
+}
+
+type EnableMFAInput struct {
+	Code string `json:"code"`
+}
+
+type MFAEnableResult struct {
+	Enabled       bool     `json:"enabled"`
+	RecoveryCodes []string `json:"recoveryCodes"`
+}
+
+func (s *Service) EnableMFA(ctx context.Context, accountID bson.ObjectID, in EnableMFAInput) (*MFAEnableResult, error) {
+	account, err := s.store.FindAccountByID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if account == nil {
+		return nil, ErrNotFound
+	}
+	if account.TOTPEnabled {
+		return nil, ErrMFAAlreadyEnabled
+	}
+	if len(account.TOTPSecretCiphertext) == 0 {
+		return nil, ErrInvalidInput
+	}
+	secretBytes, err := s.totpSealer.OpenBytes("totp", account.ID, account.TOTPSecretCiphertext, account.TOTPSecretNonce)
+	if err != nil {
+		return nil, err
+	}
+	if !auth.VerifyTOTPCode(string(secretBytes), in.Code, time.Now()) {
+		return nil, ErrInvalidMFACode
+	}
+	plainCodes, hashes, err := auth.GenerateRecoveryCodes(8)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.UpdateAccountTOTP(ctx, account.ID, true, account.TOTPSecretCiphertext, account.TOTPSecretNonce, hashes); err != nil {
+		return nil, err
+	}
+	return &MFAEnableResult{Enabled: true, RecoveryCodes: plainCodes}, nil
+}
+
+type DisableMFAInput struct {
+	Password string `json:"password"`
+	Code     string `json:"code"`
+}
+
+func (s *Service) DisableMFA(ctx context.Context, accountID bson.ObjectID, in DisableMFAInput) error {
+	account, err := s.store.FindAccountByID(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if account == nil {
+		return ErrNotFound
+	}
+	if !account.TOTPEnabled {
+		return ErrMFANotEnabled
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(account.PasswordHash), []byte(in.Password)); err != nil {
+		return ErrInvalidCredentials
+	}
+	if err := s.verifyAccountMFACode(ctx, account, in.Code, false); err != nil {
+		return err
+	}
+	return s.store.UpdateAccountTOTP(ctx, account.ID, false, nil, nil, nil)
+}
+
+func (s *Service) RegenerateRecoveryCodes(ctx context.Context, accountID bson.ObjectID, in DisableMFAInput) ([]string, error) {
+	account, err := s.store.FindAccountByID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if account == nil {
+		return nil, ErrNotFound
+	}
+	if !account.TOTPEnabled {
+		return nil, ErrMFANotEnabled
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(account.PasswordHash), []byte(in.Password)); err != nil {
+		return nil, ErrInvalidCredentials
+	}
+	if err := s.verifyAccountMFACode(ctx, account, in.Code, false); err != nil {
+		return nil, err
+	}
+	plainCodes, hashes, err := auth.GenerateRecoveryCodes(8)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.UpdateAccountTOTP(ctx, account.ID, true, account.TOTPSecretCiphertext, account.TOTPSecretNonce, hashes); err != nil {
+		return nil, err
+	}
+	return plainCodes, nil
+}
+
+func (s *Service) verifyAccountMFACode(ctx context.Context, account *domain.Account, code string, allowRecoveryConsume bool) error {
+	secretBytes, err := s.totpSealer.OpenBytes("totp", account.ID, account.TOTPSecretCiphertext, account.TOTPSecretNonce)
+	if err != nil {
+		return err
+	}
+	if auth.VerifyTOTPCode(string(secretBytes), code, time.Now()) {
+		return nil
+	}
+	if allowRecoveryConsume {
+		if idx, ok := auth.MatchRecoveryCode(code, account.TOTPRecoveryHashes); ok {
+			nextHashes := make([]string, len(account.TOTPRecoveryHashes))
+			copy(nextHashes, account.TOTPRecoveryHashes)
+			nextHashes[idx] = ""
+			if err := s.store.UpdateAccountTOTP(ctx, account.ID, true, account.TOTPSecretCiphertext, account.TOTPSecretNonce, nextHashes); err != nil {
+				return err
+			}
+			return nil
+		}
+	}
+	return ErrInvalidMFACode
+}
+
+// ─── Personal vault ───────────────────────────────────────────────────────
 
 func (s *Service) GetKDF(ctx context.Context, profileID bson.ObjectID) (domain.KDFParams, error) {
 	vault, err := s.store.FindVault(ctx, profileID)
@@ -273,6 +583,7 @@ func (s *Service) GetKDF(ctx context.Context, profileID bson.ObjectID) (domain.K
 type SetupVaultInput struct {
 	VerificationHash string           `json:"verificationHash"`
 	KDF              domain.KDFParams `json:"kdfParams"`
+	Reset            bool             `json:"reset,omitempty"`
 }
 
 func (s *Service) SetupVault(ctx context.Context, profileID bson.ObjectID, in SetupVaultInput) error {
@@ -286,6 +597,9 @@ func (s *Service) SetupVault(ctx context.Context, profileID bson.ObjectID, in Se
 	if err != nil {
 		return err
 	}
+	if vault != nil && vault.VerificationHash != "" && !in.Reset {
+		return ErrVaultAlreadyExists
+	}
 	version := uint32(1)
 	if vault != nil && vault.Version > 0 {
 		version = vault.Version
@@ -294,6 +608,73 @@ func (s *Service) SetupVault(ctx context.Context, profileID bson.ObjectID, in Se
 		ProfileID:        profileID,
 		Version:          version,
 		VerificationHash: in.VerificationHash,
+		KDF:              in.KDF,
+	})
+}
+
+type RotateVaultItem struct {
+	ID     string        `json:"id"`
+	Secret domain.Secret `json:"secret"`
+}
+
+type RotateVaultInput struct {
+	CurrentVerificationHash string            `json:"currentVerificationHash"`
+	NewVerificationHash     string            `json:"newVerificationHash"`
+	KDF                     domain.KDFParams  `json:"kdfParams"`
+	Items                   []RotateVaultItem `json:"items"`
+}
+
+func (s *Service) RotateVault(ctx context.Context, profileID bson.ObjectID, in RotateVaultInput) error {
+	if strings.TrimSpace(in.CurrentVerificationHash) == "" || strings.TrimSpace(in.NewVerificationHash) == "" || in.KDF.Salt == "" {
+		return ErrInvalidInput
+	}
+	vault, err := s.store.FindVault(ctx, profileID)
+	if err != nil {
+		return err
+	}
+	if vault == nil || vault.VerificationHash == "" {
+		return ErrVaultNotSetup
+	}
+	if !hmac.Equal([]byte(vault.VerificationHash), []byte(in.CurrentVerificationHash)) {
+		return ErrInvalidVaultPass
+	}
+	if in.KDF.Algorithm == "" {
+		in.KDF.Algorithm = "argon2id"
+	}
+
+	existingItems, err := s.store.ListVaultItems(ctx, profileID)
+	if err != nil {
+		return err
+	}
+	byID := make(map[string]domain.VaultItem, len(existingItems))
+	for _, item := range existingItems {
+		byID[item.ID.Hex()] = item
+	}
+
+	toUpdate := make([]domain.VaultItem, 0, len(in.Items))
+	for _, rotated := range in.Items {
+		item, ok := byID[rotated.ID]
+		if !ok || rotated.Secret.Ciphertext == "" {
+			return ErrInvalidInput
+		}
+		item.Secret = rotated.Secret
+		toUpdate = append(toUpdate, item)
+	}
+
+	for i := range toUpdate {
+		if err := s.store.UpdateVaultItem(ctx, &toUpdate[i]); err != nil {
+			return err
+		}
+	}
+
+	nextVersion := vault.Version + 1
+	if nextVersion == 0 {
+		nextVersion = 1
+	}
+	return s.store.UpsertVault(ctx, &domain.PersonalVault{
+		ProfileID:        profileID,
+		Version:          nextVersion,
+		VerificationHash: in.NewVerificationHash,
 		KDF:              in.KDF,
 	})
 }
@@ -428,4 +809,15 @@ func validEmail(email string) bool {
 
 func defaultKDF() *domain.KDFParams {
 	return &domain.KDFParams{Algorithm: "argon2id", Memory: 65536, Iterations: 3, Parallelism: 4}
+}
+
+func hashToken(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
+func randomFamilyID() string {
+	buf := make([]byte, 16)
+	_, _ = rand.Read(buf)
+	return hex.EncodeToString(buf)
 }
