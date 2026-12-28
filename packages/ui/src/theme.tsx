@@ -201,6 +201,7 @@ export function CornerToggle() {
     <button
       type="button"
       className="btn btn-ghost btn-sm"
+      style={{ minWidth: 74, justifyContent: "center" }}
       onClick={toggleCorners}
       title={`Corners: ${corners} — click to toggle`}
       aria-label={`Corners: ${corners}`}

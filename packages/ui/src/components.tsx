@@ -577,6 +577,7 @@ export function CopyButton({
       variant="ghost"
       size={size}
       icon={copied ? "check" : "copy"}
+      style={label ? { minWidth: 82 } : undefined}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(value);

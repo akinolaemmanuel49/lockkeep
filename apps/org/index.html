@@ -13,6 +13,18 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237c3aed' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2.5 4.5 5.5v6c0 4.7 3.2 8.8 7.5 10.5 4.3-1.7 7.5-5.8 7.5-10.5v-6L12 2.5Z'/%3E%3Ccircle cx='12' cy='10.5' r='2.2'/%3E%3Cpath d='M12 12.7v3.3'/%3E%3C/svg%3E"
     />
     <title>LockKeep for Organizations</title>
+    <script>
+      (function () {
+        try {
+          var r = document.documentElement;
+          var t = localStorage.getItem("lockkeep.theme") || "system";
+          var resolved = t === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : t;
+          r.dataset.theme = resolved === "dark" ? "dark" : "light";
+          r.dataset.corners = localStorage.getItem("lockkeep.corners") === "sharp" ? "sharp" : "rounded";
+          r.dataset.density = localStorage.getItem("lockkeep.density") === "compact" ? "compact" : "comfortable";
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
