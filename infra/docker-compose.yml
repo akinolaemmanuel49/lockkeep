@@ -1,13 +1,26 @@
-# Two independent deployables:
+# Two independent deployables + MongoDB:
 #
+#   mongo         MongoDB 7 backing both services
 #   personal-api  accounts, profiles, personal vault items (zero-knowledge)
 #   org-api       organizations, roles, projects, versioned shared secrets
 #
-# Both validate tokens signed with the same JWT secrets. Run behind the same
-# Traefik network.
+# Both APIs validate tokens signed with the same JWT secrets.
 name: lockkeep
 
 services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - lockkeep-mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - lockkeep-net
+
   personal-api:
     build:
       context: ../lockkeep-backend
@@ -15,14 +28,19 @@ services:
       args:
         SERVICE: personal-api
     restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
     ports:
       - "8000:8000"
     environment:
+      - APP_ENV=${APP_ENV:-production}
       - PORT=8000
-      - MONGODB_URI=${MONGODB_URI}
-      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/lockkeep}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174}
       - JWT_SECRET=${JWT_SECRET}
       - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}
+      - TOTP_ENCRYPTION_KEY=${TOTP_ENCRYPTION_KEY:-}
     labels:
       - "traefik.http.routers.lockkeep-personal-api.rule=Host(`api.lockkeep.localhost`) && PathPrefix(`/api/personal`)"
       - "traefik.http.services.lockkeep-personal-api.loadbalancer.server.port=8000"
@@ -32,7 +50,7 @@ services:
       timeout: 3s
       retries: 5
     networks:
-      - lockkeep-network
+      - lockkeep-net
 
   org-api:
     build:
@@ -41,17 +59,22 @@ services:
       args:
         SERVICE: org-api
     restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
     ports:
       - "8001:8000"
     environment:
+      - APP_ENV=${APP_ENV:-production}
       - PORT=8000
-      - MONGODB_URI=${MONGODB_URI}
-      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongo:27017/lockkeep}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174}
       - JWT_SECRET=${JWT_SECRET}
       - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET}
-      # Server-managed key for the shared vault. Set once, then leave it alone:
-      # rotating it makes existing organization secret versions unreadable.
-      - LOCKKEEP_KEK=${LOCKKEEP_KEK}
+      # Server-managed key ring for the shared vault.
+      - LOCKKEEP_KEK=${LOCKKEEP_KEK:-}
+      - LOCKKEEP_KEKS=${LOCKKEEP_KEKS:-}
+      - LOCKKEEP_KEK_VERSION=${LOCKKEEP_KEK_VERSION:-}
     labels:
       - "traefik.http.routers.lockkeep-org-api.rule=Host(`api.lockkeep.localhost`) && PathPrefix(`/api/orgs`)"
       - "traefik.http.services.lockkeep-org-api.loadbalancer.server.port=8000"
@@ -61,8 +84,11 @@ services:
       timeout: 3s
       retries: 5
     networks:
-      - lockkeep-network
+      - lockkeep-net
+
+volumes:
+  lockkeep-mongo-data:
 
 networks:
-  lockkeep-network:
-    external: true
+  lockkeep-net:
+    driver: bridge

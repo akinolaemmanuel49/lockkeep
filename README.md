@@ -180,12 +180,17 @@ The apps default to `http://localhost:8000/api/personal/v1` and
 
 | Variable | Service | Purpose |
 |---|---|---|
+| `APP_ENV` | both | `development` (default) or `production` (enforces non-default JWT secrets & KEK) |
 | `PORT` | both | Listen port (default `8000`) |
 | `MONGODB_URI` | both | MongoDB connection string |
 | `ALLOWED_ORIGINS` | both | Comma-separated CORS allowlist; supports `chrome-extension://*` and `moz-extension://*` prefixes |
 | `JWT_SECRET` | both | Access-token signing key (≥32 characters) |
 | `JWT_REFRESH_SECRET` | both | Refresh-token signing key, independent of `JWT_SECRET` |
-| `LOCKKEEP_KEK` | `org-api` | Server-side key material for organization secret encryption |
+| `TOTP_ENCRYPTION_KEY` | `personal-api` | Optional key for encrypting account 2FA TOTP secrets |
+| `LOCKKEEP_KEK` | `org-api` | Server-side key material for organization secret encryption (v1) |
+| `LOCKKEEP_KEKS` | `org-api` | Optional comma-separated versioned KEK ring (`1:<k1>,2:<k2>`) for rotation |
+| `LOCKKEEP_KEK_VERSION` | `org-api` | Active KEK version to use for new writes |
+| `OIDC_JWKS_URL` | `org-api` | JWKS endpoint for GitHub Actions OIDC verification |
 
 If `LOCKKEEP_KEK` is empty, `org-api` generates an ephemeral key and logs a
 warning; restarting the service then makes existing shared secrets unreadable.
@@ -200,14 +205,21 @@ Always set it outside local experimentation.
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/auth/register` | Create an account and profile |
-| `POST` | `/auth/login` | Issue a token pair |
-| `POST` | `/auth/refresh` | Rotate the access token |
+| `POST` | `/auth/login` | Issue a token pair (or MFA challenge if 2FA enabled) |
+| `POST` | `/auth/login/mfa` | Complete 2FA login with TOTP or recovery code |
+| `POST` | `/auth/refresh` | Rotate the access & refresh token pair |
+| `POST` | `/auth/logout` | Revoke the active refresh session and clear cookie |
 | `GET` | `/crypto-policy` | Current KDF parameters |
 | `GET` | `/me` | Account, profile, and vault summary |
 | `PATCH` | `/me` | Update the display name |
-| `POST` | `/me/password` | Change the account password |
+| `POST` | `/me/password` | Change the account password (revokes active sessions) |
+| `POST` | `/me/mfa/setup` | Generate TOTP 2FA secret & provisioning URI |
+| `POST` | `/me/mfa/enable` | Verify TOTP code, enable 2FA, return 8 recovery codes |
+| `POST` | `/me/mfa/disable` | Disable 2FA (requires password + code) |
+| `POST` | `/me/mfa/recovery-codes` | Regenerate 8 single-use recovery codes |
 | `GET` | `/me/vault/kdf` | Vault KDF parameters |
 | `POST` | `/me/vault/setup` | Store KDF parameters and verifier |
+| `POST` | `/me/vault/rotate` | Rotate master password and re-encrypted items |
 | `POST` | `/me/vault/verify` | Verify the master password |
 | `GET` | `/me/vault/items` | List item metadata |
 | `POST` | `/me/vault/items` | Create an item |
@@ -232,6 +244,19 @@ project-scoped service token (`Authorization: Bearer lk_svc_...`).
 | `GET/POST` | `/orgs/:orgSlug/projects/:projectSlug/secrets` | List or create secret paths |
 | `GET/PUT/DELETE` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID` | Read, update, or delete a secret path |
 | `GET` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/versions` | List version history |
+| `POST` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/rollback` | Roll back to a historical version |
+| `POST` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/versions/:version/destroy` | Permanently destroy a non-current version |
+| `GET` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/diff` | Diff two secret versions |
+| `GET/POST` | `/orgs/:orgSlug/invites` | List or create shareable organization invites |
+| `DELETE` | `/orgs/:orgSlug/invites/:inviteID` | Revoke an invitation |
+| `GET` | `/invites/pending` | List pending invitations for the caller's email |
+| `POST` | `/invites/:token/accept` | Accept an invitation |
+| `POST` | `/invites/:token/decline` | Decline an invitation |
+| `POST` | `/orgs/:orgSlug/transfer-ownership` | Transfer organization ownership (owner-only) |
+| `POST` | `/orgs/:orgSlug/rewrap` | Re-wrap older KEK versions to active KEK |
+| `GET/POST` | `/orgs/:orgSlug/projects/:projectSlug/oidc-policies` | List or create GitHub OIDC trust policies |
+| `DELETE` | `/orgs/:orgSlug/projects/:projectSlug/oidc-policies/:policyID` | Delete an OIDC trust policy |
+| `POST` | `/ci/oidc/exchange` | Exchange a GitHub OIDC JWT for an ephemeral CI token |
 | `GET/POST` | `/orgs/:orgSlug/projects/:projectSlug/tokens` | List or mint CI service tokens |
 | `DELETE` | `/orgs/:orgSlug/projects/:projectSlug/tokens/:tokenID` | Revoke a CI service token |
 | `GET/POST` | `/orgs/:orgSlug/projects/:projectSlug/sync-targets` | List or create CI sync targets |

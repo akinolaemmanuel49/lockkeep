@@ -16,7 +16,7 @@ LockKeep splits secrets across two products with intentionally different trust m
 | **Root key material** | User's master password + per-vault 32-byte random salt | Deployment secret `LOCKKEEP_KEK` |
 | **Key derivation** | Argon2id (`m=65536`, `t=3`, `p=4`, `dkLen=64`) | HKDF-SHA256 (`"lockkeep:path:<orgID>:<pathID>"`) |
 | **Cipher** | AES-256-GCM (random 12-byte IV, separate 16-byte tag) | AES-256-GCM (random 12-byte nonce, AAD-bound) |
-| **AAD / isolation** | Per-user AES-256 key (`enc = derived[0:32]`) | Per-path/target key + AAD `orgID\|pathID\|version` |
+| **AAD / isolation** | Per-user AES-256 key (`enc = derived[0:32]`), v2 binds `lockkeep:item:<itemId>` | Per-path/target key + AAD `orgID\|pathID\|version` |
 | **Auth verifier** | `sha256(derived[32:64])` compared in constant time | Role-based membership (`owner`, `admin`, `developer`, `readonly`) or `lk_svc_...` token |
 | **Versioning** | Mutable `personal_vault_items` documents | Immutable KV versions (`org_secret_paths` + `org_secret_versions`) |
 | **Key classification** | Typed items (`login`, `payment_card`, `secure_note`, `identity`, `api_key`, `ssh_key`) | Per-key `KeyKind` (`secret` vs. `env`) |
@@ -42,7 +42,9 @@ Implemented in `packages/core/src/crypto.ts` (`deriveKeys`) and `lockkeep-backen
 5. On unlock, the client fetches `kdfParams`, re-derives both halves locally, and sends `verificationHash` to `verifyVault`, which compares it using `hmac.Equal` and returns the encrypted `VaultItem` list.
 
 ### Item Encryption & Plaintext Metadata
-- Sensitive payloads (`LoginFields`, `CardFields`, `NoteFields`, `IdentityFields`, `ApiKeyFields`, `SSHKeyFields`) are JSON-serialized and encrypted client-side with `AES-256-GCM` (`encryptFields` / `encryptString`), producing `{ ciphertext, iv, tag, version: 1 }` stored verbatim in `personal_vault_items`.
+- Sensitive payloads (`LoginFields`, `CardFields`, `NoteFields`, `IdentityFields`, `ApiKeyFields`, `SSHKeyFields`) are JSON-serialized and encrypted client-side with `AES-256-GCM` (`encryptFields` / `encryptString`), producing `{ ciphertext, iv, tag, version: 1 | 2 }` stored verbatim in `personal_vault_items`. Version `2` binds `lockkeep:item:<itemId>` as AAD while `version: 1` items remain transparently readable.
+- Master password rotation (`POST /me/vault/rotate`) re-encrypts all items client-side with the new key and `version: 2` AAD in a single request.
+- Account 2FA (`TOTP`) secrets are sealed at rest using `TOTP_ENCRYPTION_KEY` (or HKDF from `JWT_SECRET`), with 8 single-use SHA-256 hashed recovery codes.
 - Non-sensitive `type`, `name`, and `metadata` (such as login `url` and `username` for list display and hostname matching) remain unencrypted so lists and extension host matching work without unlocking.
 
 ### Web App vs. Chrome Extension Session Handling
@@ -58,8 +60,9 @@ Organizations share secrets across teammates and automated pipelines, so the ser
 ### Key Hierarchy & Envelope Sealing
 Implemented in `lockkeep-backend/internal/seal/seal.go` and `lockkeep-backend/internal/crypto/`:
 
-1. Deployment configures `LOCKKEEP_KEK` (if unset, `org-api` generates an ephemeral 32-byte key in memory and warns that secrets will become unreadable after restart).
-2. For each secret path (or sync target), `Sealer.pathKey(orgID, pathID)` derives a distinct 32-byte AES-256 key via **HKDF-SHA256**:
+1. Deployment configures `LOCKKEEP_KEK` or a versioned key ring via `LOCKKEEP_KEKS=1:<key1>,2:<key2>` + `LOCKKEEP_KEK_VERSION=2` (if unset in development, `org-api` generates an ephemeral 32-byte key in memory and warns; `APP_ENV=production` refuses to start without a configured KEK).
+2. For each secret path (or sync target), `Sealer.pathKey(keyVersion, orgID, pathID)` derives a distinct 32-byte AES-256 key via **HKDF-SHA256** (`keyVersion` defaults to `1` for legacy records).
+3. `POST /orgs/:orgSlug/rewrap` re-encrypts older `key_version` secret versions and sync targets to the active KEK version.
    - `info = "lockkeep:path:" + orgID.Hex() + ":" + pathID.Hex()`
    - A compromised ciphertext or derived key for one path does not expose sibling paths or other organizations.
 3. `Sealer.SealJSON` encrypts the JSON secret map using **AES-256-GCM** with a fresh random 12-byte nonce and **Additional Authenticated Data (AAD)** binding the ciphertext to its exact location and version:
