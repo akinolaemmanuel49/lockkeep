@@ -26,14 +26,30 @@ const (
 
 // Account is the authentication principal. It holds credentials only.
 type Account struct {
-	ID            bson.ObjectID `bson:"_id,omitempty" json:"id"`
-	Email         string        `bson:"email" json:"email"`
-	PasswordHash  string        `bson:"password_hash,omitempty" json:"-"`
-	EmailVerified bool          `bson:"email_verified" json:"emailVerified"`
-	Status        AccountStatus `bson:"status" json:"status"`
-	CreatedAt     time.Time     `bson:"created_at" json:"createdAt"`
-	UpdatedAt     time.Time     `bson:"updated_at" json:"updatedAt"`
-	LastLoginAt   *time.Time    `bson:"last_login_at,omitempty" json:"lastLoginAt,omitempty"`
+	ID                   bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	Email                string        `bson:"email" json:"email"`
+	PasswordHash         string        `bson:"password_hash,omitempty" json:"-"`
+	EmailVerified        bool          `bson:"email_verified" json:"emailVerified"`
+	Status               AccountStatus `bson:"status" json:"status"`
+	TOTPEnabled          bool          `bson:"totp_enabled" json:"totpEnabled"`
+	TOTPSecretCiphertext []byte        `bson:"totp_secret_ciphertext,omitempty" json:"-"`
+	TOTPSecretNonce      []byte        `bson:"totp_secret_nonce,omitempty" json:"-"`
+	TOTPRecoveryHashes   []string      `bson:"totp_recovery_hashes,omitempty" json:"-"`
+	CreatedAt            time.Time     `bson:"created_at" json:"createdAt"`
+	UpdatedAt            time.Time     `bson:"updated_at" json:"updatedAt"`
+	LastLoginAt          *time.Time    `bson:"last_login_at,omitempty" json:"lastLoginAt,omitempty"`
+}
+
+// RefreshSession tracks server-side refresh tokens for rotation and revocation.
+type RefreshSession struct {
+	ID         bson.ObjectID  `bson:"_id,omitempty" json:"id"`
+	AccountID  bson.ObjectID  `bson:"account_id" json:"accountId"`
+	TokenHash  string         `bson:"token_hash" json:"-"`
+	FamilyID   string         `bson:"family_id" json:"familyId"`
+	ExpiresAt  time.Time      `bson:"expires_at" json:"expiresAt"`
+	RevokedAt  *time.Time     `bson:"revoked_at,omitempty" json:"revokedAt,omitempty"`
+	ReplacedBy *bson.ObjectID `bson:"replaced_by,omitempty" json:"replacedBy,omitempty"`
+	CreatedAt  time.Time      `bson:"created_at" json:"createdAt"`
 }
 
 // Profile is the product-facing identity. Exactly one profile per account.
@@ -211,6 +227,7 @@ type SecretVersion struct {
 	SecretPathID   bson.ObjectID `bson:"secret_path_id" json:"secretPathId"`
 	Path           string        `bson:"path" json:"path"`
 	Version        int           `bson:"version" json:"version"`
+	KeyVersion     int           `bson:"key_version,omitempty" json:"keyVersion,omitempty"`
 	Ciphertext     []byte        `bson:"ciphertext" json:"-"`
 	Nonce          []byte        `bson:"nonce" json:"-"`
 	DataHash       string        `bson:"data_hash" json:"dataHash"`
@@ -261,6 +278,7 @@ type SyncTarget struct {
 	Environment          string        `bson:"environment,omitempty" json:"environment,omitempty"`
 	CredentialCiphertext []byte        `bson:"credential_ciphertext" json:"-"`
 	CredentialNonce      []byte        `bson:"credential_nonce" json:"-"`
+	KeyVersion           int           `bson:"key_version,omitempty" json:"keyVersion,omitempty"`
 	AutoSync             bool          `bson:"auto_sync" json:"autoSync"`
 	PruneRemoved         bool          `bson:"prune_removed" json:"pruneRemoved"`
 	SyncedSecretKeys     []string      `bson:"synced_secret_keys,omitempty" json:"syncedSecretKeys,omitempty"`
@@ -282,6 +300,39 @@ type AuditEvent struct {
 	ResourceID     string         `bson:"resource_id,omitempty" json:"resourceId,omitempty"`
 	Metadata       bson.M         `bson:"metadata,omitempty" json:"metadata,omitempty"`
 	CreatedAt      time.Time      `bson:"created_at" json:"createdAt"`
+}
+
+// OrgInvite represents a consent-based invitation to join an organization.
+type OrgInvite struct {
+	ID             bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	OrganizationID bson.ObjectID `bson:"organization_id" json:"organizationId"`
+	Email          string        `bson:"email,omitempty" json:"email,omitempty"`
+	Role           OrgRole       `bson:"role" json:"role"`
+	TokenHash      string        `bson:"token_hash" json:"-"`
+	InvitedBy      bson.ObjectID `bson:"invited_by" json:"invitedBy"`
+	ExpiresAt      time.Time     `bson:"expires_at" json:"expiresAt"`
+	AcceptedAt     *time.Time    `bson:"accepted_at,omitempty" json:"acceptedAt,omitempty"`
+	RevokedAt      *time.Time    `bson:"revoked_at,omitempty" json:"revokedAt,omitempty"`
+	CreatedAt      time.Time     `bson:"created_at" json:"createdAt"`
+}
+
+// OIDCTrustPolicy authorizes GitHub Actions OIDC JWTs to exchange for short-lived
+// project-scoped CI tokens without static credentials.
+type OIDCTrustPolicy struct {
+	ID             bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	OrganizationID bson.ObjectID `bson:"organization_id" json:"organizationId"`
+	ProjectID      bson.ObjectID `bson:"project_id" json:"projectId"`
+	Name           string        `bson:"name" json:"name"`
+	Issuer         string        `bson:"issuer" json:"issuer"`
+	Audience       string        `bson:"audience" json:"audience"`
+	Repository     string        `bson:"repository" json:"repository"`
+	RefPattern     string        `bson:"ref_pattern,omitempty" json:"refPattern,omitempty"`
+	Environment    string        `bson:"environment,omitempty" json:"environment,omitempty"`
+	Scope          TokenScope    `bson:"scope" json:"scope"`
+	PathPrefixes   []string      `bson:"path_prefixes,omitempty" json:"pathPrefixes,omitempty"`
+	MaxTTLSeconds  int           `bson:"max_ttl_seconds" json:"maxTtlSeconds"`
+	CreatedBy      bson.ObjectID `bson:"created_by" json:"createdBy"`
+	CreatedAt      time.Time     `bson:"created_at" json:"createdAt"`
 }
 
 // ─── Permissions ──────────────────────────────────────────────────────────
