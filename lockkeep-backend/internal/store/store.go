@@ -18,43 +18,45 @@ import (
 )
 
 type Store struct {
-	Accounts        mongo.Collection[domain.Account, bson.ObjectID]
-	RefreshSessions mongo.Collection[domain.RefreshSession, bson.ObjectID]
-	Profiles        mongo.Collection[domain.Profile, bson.ObjectID]
-	Vaults          mongo.Collection[domain.PersonalVault, bson.ObjectID]
-	VaultItems      mongo.Collection[domain.VaultItem, bson.ObjectID]
-	Organizations   mongo.Collection[domain.Organization, bson.ObjectID]
-	Memberships     mongo.Collection[domain.Membership, bson.ObjectID]
-	OrgInvites      mongo.Collection[domain.OrgInvite, bson.ObjectID]
-	Projects        mongo.Collection[domain.Project, bson.ObjectID]
-	SecretPaths     mongo.Collection[domain.SecretPath, bson.ObjectID]
-	SecretVersions  mongo.Collection[domain.SecretVersion, bson.ObjectID]
-	ServiceTokens   mongo.Collection[domain.ServiceToken, bson.ObjectID]
-	SyncTargets     mongo.Collection[domain.SyncTarget, bson.ObjectID]
-	OIDCPolicies    mongo.Collection[domain.OIDCTrustPolicy, bson.ObjectID]
-	AuditEvents     mongo.Collection[domain.AuditEvent, bson.ObjectID]
+	Accounts         mongo.Collection[domain.Account, bson.ObjectID]
+	RefreshSessions  mongo.Collection[domain.RefreshSession, bson.ObjectID]
+	Profiles         mongo.Collection[domain.Profile, bson.ObjectID]
+	Vaults           mongo.Collection[domain.PersonalVault, bson.ObjectID]
+	VaultItems       mongo.Collection[domain.VaultItem, bson.ObjectID]
+	Organizations    mongo.Collection[domain.Organization, bson.ObjectID]
+	Memberships      mongo.Collection[domain.Membership, bson.ObjectID]
+	OrgInvites       mongo.Collection[domain.OrgInvite, bson.ObjectID]
+	Projects         mongo.Collection[domain.Project, bson.ObjectID]
+	SecretPaths      mongo.Collection[domain.SecretPath, bson.ObjectID]
+	SecretVersions   mongo.Collection[domain.SecretVersion, bson.ObjectID]
+	ServiceTokens    mongo.Collection[domain.ServiceToken, bson.ObjectID]
+	SyncTargets      mongo.Collection[domain.SyncTarget, bson.ObjectID]
+	OIDCPolicies     mongo.Collection[domain.OIDCTrustPolicy, bson.ObjectID]
+	AuditEvents      mongo.Collection[domain.AuditEvent, bson.ObjectID]
+	PlatformSettings mongo.Collection[domain.PlatformUISettings, string]
 
 	db *driver.Database
 }
 
 func New(db *driver.Database) *Store {
 	return &Store{
-		Accounts:        mongo.NewCollection[domain.Account, bson.ObjectID](db, "accounts"),
-		RefreshSessions: mongo.NewCollection[domain.RefreshSession, bson.ObjectID](db, "refresh_sessions"),
-		Profiles:        mongo.NewCollection[domain.Profile, bson.ObjectID](db, "profiles"),
-		Vaults:          mongo.NewCollection[domain.PersonalVault, bson.ObjectID](db, "personal_vaults"),
-		VaultItems:      mongo.NewCollection[domain.VaultItem, bson.ObjectID](db, "personal_vault_items"),
-		Organizations:   mongo.NewCollection[domain.Organization, bson.ObjectID](db, "organizations"),
-		Memberships:     mongo.NewCollection[domain.Membership, bson.ObjectID](db, "org_memberships"),
-		OrgInvites:      mongo.NewCollection[domain.OrgInvite, bson.ObjectID](db, "org_invites"),
-		Projects:        mongo.NewCollection[domain.Project, bson.ObjectID](db, "org_projects"),
-		SecretPaths:     mongo.NewCollection[domain.SecretPath, bson.ObjectID](db, "org_secret_paths"),
-		SecretVersions:  mongo.NewCollection[domain.SecretVersion, bson.ObjectID](db, "org_secret_versions"),
-		ServiceTokens:   mongo.NewCollection[domain.ServiceToken, bson.ObjectID](db, "org_service_tokens"),
-		SyncTargets:     mongo.NewCollection[domain.SyncTarget, bson.ObjectID](db, "org_sync_targets"),
-		OIDCPolicies:    mongo.NewCollection[domain.OIDCTrustPolicy, bson.ObjectID](db, "org_oidc_policies"),
-		AuditEvents:     mongo.NewCollection[domain.AuditEvent, bson.ObjectID](db, "org_audit_events"),
-		db:              db,
+		Accounts:         mongo.NewCollection[domain.Account, bson.ObjectID](db, "accounts"),
+		RefreshSessions:  mongo.NewCollection[domain.RefreshSession, bson.ObjectID](db, "refresh_sessions"),
+		Profiles:         mongo.NewCollection[domain.Profile, bson.ObjectID](db, "profiles"),
+		Vaults:           mongo.NewCollection[domain.PersonalVault, bson.ObjectID](db, "personal_vaults"),
+		VaultItems:       mongo.NewCollection[domain.VaultItem, bson.ObjectID](db, "personal_vault_items"),
+		Organizations:    mongo.NewCollection[domain.Organization, bson.ObjectID](db, "organizations"),
+		Memberships:      mongo.NewCollection[domain.Membership, bson.ObjectID](db, "org_memberships"),
+		OrgInvites:       mongo.NewCollection[domain.OrgInvite, bson.ObjectID](db, "org_invites"),
+		Projects:         mongo.NewCollection[domain.Project, bson.ObjectID](db, "org_projects"),
+		SecretPaths:      mongo.NewCollection[domain.SecretPath, bson.ObjectID](db, "org_secret_paths"),
+		SecretVersions:   mongo.NewCollection[domain.SecretVersion, bson.ObjectID](db, "org_secret_versions"),
+		ServiceTokens:    mongo.NewCollection[domain.ServiceToken, bson.ObjectID](db, "org_service_tokens"),
+		SyncTargets:      mongo.NewCollection[domain.SyncTarget, bson.ObjectID](db, "org_sync_targets"),
+		OIDCPolicies:     mongo.NewCollection[domain.OIDCTrustPolicy, bson.ObjectID](db, "org_oidc_policies"),
+		AuditEvents:      mongo.NewCollection[domain.AuditEvent, bson.ObjectID](db, "org_audit_events"),
+		PlatformSettings: mongo.NewCollection[domain.PlatformUISettings, string](db, "platform_settings"),
+		db:               db,
 	}
 }
 
@@ -907,3 +909,95 @@ func (s *Store) ListAuditFiltered(ctx context.Context, orgID bson.ObjectID, f Au
 
 // Raw exposes the underlying database for migrations.
 func (s *Store) Raw() *driver.Database { return s.db }
+
+// ─── Platform UI settings & privacy-preserving storage stats ──────────────
+
+const uiSettingsDocID = "ui"
+
+func defaultPlatformUISettings() *domain.PlatformUISettings {
+	return &domain.PlatformUISettings{
+		ID:           uiSettingsDocID,
+		Corners:      "rounded",
+		DefaultTheme: "system",
+		Density:      "comfortable",
+	}
+}
+
+func (s *Store) GetUISettings(ctx context.Context) (*domain.PlatformUISettings, error) {
+	doc, err := s.PlatformSettings.FindByID(ctx, uiSettingsDocID)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNotFound) {
+			return defaultPlatformUISettings(), nil
+		}
+		return nil, err
+	}
+	if doc.Corners == "" {
+		doc.Corners = "rounded"
+	}
+	if doc.DefaultTheme == "" {
+		doc.DefaultTheme = "system"
+	}
+	if doc.Density == "" {
+		doc.Density = "comfortable"
+	}
+	return &doc, nil
+}
+
+func (s *Store) UpsertUISettings(ctx context.Context, settings *domain.PlatformUISettings) error {
+	settings.ID = uiSettingsDocID
+	settings.UpdatedAt = time.Now()
+	if s.db != nil {
+		_, err := s.db.Collection("platform_settings").UpdateOne(
+			ctx,
+			bson.M{"_id": uiSettingsDocID},
+			bson.M{"$set": bson.M{
+				"corners":       settings.Corners,
+				"default_theme": settings.DefaultTheme,
+				"density":       settings.Density,
+				"updated_by":    settings.UpdatedBy,
+				"updated_at":    settings.UpdatedAt,
+			}},
+			options.UpdateOne().SetUpsert(true),
+		)
+		return err
+	}
+	existing, err := s.PlatformSettings.FindByID(ctx, uiSettingsDocID)
+	if err == nil && existing.ID != "" {
+		_, err = s.PlatformSettings.Replace(ctx, uiSettingsDocID, *settings)
+		return err
+	}
+	return s.PlatformSettings.Create(ctx, *settings)
+}
+
+// StorageStats returns aggregate byte-size and ping metrics for the database
+// without reading or exposing document/secret counts.
+func (s *Store) StorageStats(ctx context.Context) (domain.StorageMetrics, error) {
+	var out domain.StorageMetrics
+	if s.db == nil {
+		return out, nil
+	}
+	start := time.Now()
+	if err := s.Ping(ctx); err != nil {
+		return out, err
+	}
+	out.PingLatencyMs = float64(time.Since(start).Microseconds()) / 1000.0
+
+	var raw struct {
+		DataSize    int64 `bson:"dataSize"`
+		StorageSize int64 `bson:"storageSize"`
+		IndexSize   int64 `bson:"indexSize"`
+		FSUsedSize  int64 `bson:"fsUsedSize"`
+		FSTotalSize int64 `bson:"fsTotalSize"`
+		Collections int64 `bson:"collections"`
+	}
+	if err := s.db.RunCommand(ctx, bson.D{{Key: "dbStats", Value: 1}, {Key: "scale", Value: 1}}).Decode(&raw); err != nil {
+		return out, err
+	}
+	out.DataSizeBytes = raw.DataSize
+	out.StorageSizeBytes = raw.StorageSize
+	out.IndexSizeBytes = raw.IndexSize
+	out.FSUsedBytes = raw.FSUsedSize
+	out.FSTotalBytes = raw.FSTotalSize
+	out.Collections = raw.Collections
+	return out, nil
+}

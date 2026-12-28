@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/admin"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/auth"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/config"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/httpapi"
@@ -56,7 +57,7 @@ func main() {
 	orgSvc := org.NewService(st, sealer).WithOIDC(cfg.JWTSecret, cfg.OIDCJWKSURL)
 	handler := org.NewHandler(orgSvc)
 
-	r := server.NewWithHealth(cfg.AllowedOrigins, st.Ping)
+	r, metrics := server.NewWithMetrics(cfg.AllowedOrigins, st.Ping)
 	ciRateLimit := httpapi.RateLimit(120, 40)
 
 	v1 := r.Group("/api/orgs/v1")
@@ -114,6 +115,12 @@ func main() {
 		v1.DELETE("/orgs/:orgSlug/projects/:projectSlug/oidc-policies/:policyID", handler.DeleteOIDCPolicy)
 
 		v1.GET("/orgs/:orgSlug/audit", handler.ListAudit)
+
+		adminGroup := v1.Group("/admin")
+		adminGroup.Use(httpapi.RequireAdmin(cfg.AdminEmails))
+		{
+			adminGroup.GET("/metrics", admin.MetricsHandler("org-api", metrics, st.StorageStats))
+		}
 	}
 
 	ci := r.Group("/api/orgs/v1/ci")

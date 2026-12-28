@@ -381,3 +381,55 @@ func (r OrgRole) Has(p Permission) bool {
 	}
 	return perms[p]
 }
+
+// ─── Platform UI & Privacy-Preserving Resource Metrics ────────────────────
+
+type PlatformUISettings struct {
+	ID           string    `bson:"_id" json:"id"`
+	Corners      string    `bson:"corners" json:"corners"`
+	DefaultTheme string    `bson:"default_theme" json:"defaultTheme"`
+	Density      string    `bson:"density" json:"density"`
+	UpdatedBy    string    `bson:"updated_by,omitempty" json:"updatedBy,omitempty"`
+	UpdatedAt    time.Time `bson:"updated_at" json:"updatedAt"`
+}
+
+type MemoryMetrics struct {
+	AllocBytes      uint64 `json:"allocBytes"`
+	HeapInuseBytes  uint64 `json:"heapInuseBytes"`
+	SysBytes        uint64 `json:"sysBytes"`
+	TotalAllocBytes uint64 `json:"totalAllocBytes"`
+	NumGC           uint32 `json:"numGc"`
+}
+
+type HTTPMetrics struct {
+	TotalRequests uint64  `json:"totalRequests"`
+	InFlight      int64   `json:"inFlight"`
+	Status2xx     uint64  `json:"status2xx"`
+	Status4xx     uint64  `json:"status4xx"`
+	Status5xx     uint64  `json:"status5xx"`
+	AvgLatencyMs  float64 `json:"avgLatencyMs"`
+}
+
+// StorageMetrics intentionally omits document/object counts so administrators
+// can monitor disk and index usage without knowing how many secrets exist.
+type StorageMetrics struct {
+	DataSizeBytes    int64   `json:"dataSizeBytes"`
+	StorageSizeBytes int64   `json:"storageSizeBytes"`
+	IndexSizeBytes   int64   `json:"indexSizeBytes"`
+	FSUsedBytes      int64   `json:"fsUsedBytes"`
+	FSTotalBytes     int64   `json:"fsTotalBytes"`
+	Collections      int64   `json:"collections"`
+	PingLatencyMs    float64 `json:"pingLatencyMs"`
+}
+
+type ResourceMetrics struct {
+	Service       string         `json:"service"`
+	Status        string         `json:"status"`
+	UptimeSeconds int64          `json:"uptimeSeconds"`
+	GoVersion     string         `json:"goVersion"`
+	NumCPU        int            `json:"numCpu"`
+	NumGoroutine  int            `json:"numGoroutine"`
+	Memory        MemoryMetrics  `json:"memory"`
+	HTTP          HTTPMetrics    `json:"http"`
+	Storage       StorageMetrics `json:"storage"`
+}

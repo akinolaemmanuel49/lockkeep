@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/admin"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/auth"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/config"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/httpapi"
@@ -44,8 +45,9 @@ func main() {
 
 	jwtManager := auth.NewManager(cfg.JWTSecret, cfg.JWTRefreshSecret, cfg.JWTExpiry, cfg.RefreshExpiry)
 	handler := personal.NewHandler(personal.NewService(st, jwtManager, cfg.TOTPEncryptionKey))
+	adminHandler := admin.NewHandler(st)
 
-	r := server.NewWithHealth(cfg.AllowedOrigins, st.Ping)
+	r, metrics := server.NewWithMetrics(cfg.AllowedOrigins, st.Ping)
 
 	authRateLimit := httpapi.RateLimit(30, 15)
 	verifyRateLimit := httpapi.RateLimit(20, 10)
@@ -58,6 +60,15 @@ func main() {
 		v1.POST("/auth/refresh", authRateLimit, handler.Refresh)
 		v1.POST("/auth/logout", handler.Logout)
 		v1.GET("/crypto-policy", handler.CryptoPolicy)
+		v1.GET("/ui-settings", adminHandler.GetUISettings)
+
+		adminGroup := v1.Group("/admin")
+		adminGroup.Use(httpapi.Auth(jwtManager), httpapi.RequireAdmin(cfg.AdminEmails))
+		{
+			adminGroup.GET("/metrics", admin.MetricsHandler("personal-api", metrics, st.StorageStats))
+			adminGroup.GET("/ui-settings", adminHandler.GetUISettings)
+			adminGroup.PUT("/ui-settings", adminHandler.UpdateUISettings)
+		}
 
 		authenticated := v1.Group("")
 		authenticated.Use(httpapi.Auth(jwtManager))

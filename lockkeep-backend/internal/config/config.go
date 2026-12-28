@@ -33,6 +33,7 @@ type Config struct {
 	CurrentKeyVersion int
 	TOTPEncryptionKey []byte
 	OIDCJWKSURL       string
+	AdminEmails       []string
 }
 
 func Load() *Config {
@@ -61,6 +62,7 @@ func Load() *Config {
 			"http://lockkeep.localhost",
 			"http://localhost:5173",
 			"http://localhost:5174",
+			"http://localhost:5175",
 			"chrome-extension://*",
 			"moz-extension://*",
 		}),
@@ -74,7 +76,22 @@ func Load() *Config {
 		CurrentKeyVersion: currentVer,
 		TOTPEncryptionKey: totpKey,
 		OIDCJWKSURL:       getEnv("OIDC_JWKS_URL", defaultOIDCJWKSURL),
+		AdminEmails:       parseLowerSlice(getEnv("ADMIN_EMAILS", "")),
 	}
+}
+
+func parseLowerSlice(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		p := strings.ToLower(strings.TrimSpace(part))
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // Validate checks security-critical configuration. In production, weak/default

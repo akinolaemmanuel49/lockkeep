@@ -17,8 +17,15 @@ func New(allowedOrigins []string) *gin.Engine {
 }
 
 func NewWithHealth(allowedOrigins []string, healthCheck func(context.Context) error) *gin.Engine {
+	r, _ := NewWithMetrics(allowedOrigins, healthCheck)
+	return r
+}
+
+func NewWithMetrics(allowedOrigins []string, healthCheck func(context.Context) error) (*gin.Engine, *httpapi.MetricsCollector) {
+	metrics := httpapi.NewMetricsCollector()
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
+	r.Use(metrics.Middleware())
 	r.Use(httpapi.SecurityHeaders())
 	r.Use(httpapi.MaxBodyBytes(DefaultMaxBodyBytes))
 	r.Use(httpapi.CORS(allowedOrigins))
@@ -33,5 +40,5 @@ func NewWithHealth(allowedOrigins []string, healthCheck func(context.Context) er
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
-	return r
+	return r, metrics
 }
