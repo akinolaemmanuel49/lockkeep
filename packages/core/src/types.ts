@@ -7,6 +7,7 @@ export interface Account {
   email: string;
   emailVerified: boolean;
   status: AccountStatus;
+  totpEnabled?: boolean;
   createdAt: string;
   updatedAt: string;
   lastLoginAt?: string;
@@ -46,10 +47,22 @@ export interface MeResult {
 }
 
 export interface AuthResult {
-  account: Account;
-  profile: Profile;
-  access_token: string;
-  refresh_token: string;
+  account?: Account;
+  profile?: Profile;
+  access_token?: string;
+  refresh_token?: string;
+  mfa_required?: boolean;
+  mfa_token?: string;
+}
+
+export interface MFASetupResult {
+  secret: string;
+  provisioningUri: string;
+}
+
+export interface MFAEnableResult {
+  enabled: boolean;
+  recoveryCodes: string[];
 }
 
 export interface Secret {
@@ -142,6 +155,7 @@ export type ItemFields =
 
 export interface DecryptedItem extends Omit<VaultItem, "secret"> {
   fields: ItemFields;
+  corrupt?: boolean;
 }
 
 // ─── Organizations (shared vault) ──────────────────────────────────────────
@@ -275,11 +289,95 @@ export interface AuditEvent {
   id: string;
   organizationId?: string;
   actorProfileId?: string;
+  actorName?: string;
+  actorEmail?: string;
   action: string;
   resourceType: string;
   resourceId?: string;
   metadata?: Record<string, unknown>;
   createdAt: string;
+}
+
+export interface AuditPage {
+  events: AuditEvent[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AuditFilter {
+  action?: string;
+  resourceType?: string;
+  actorProfileId?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface DiffEntry {
+  key: string;
+  oldValue?: unknown;
+  newValue?: unknown;
+}
+
+export interface SecretDiff {
+  fromVersion: number;
+  toVersion: number;
+  added: DiffEntry[];
+  removed: DiffEntry[];
+  changed: DiffEntry[];
+  unchanged: string[];
+}
+
+export interface OrgInvite {
+  id: string;
+  organizationId: string;
+  email?: string;
+  role: OrgRole;
+  invitedBy: string;
+  expiresAt: string;
+  acceptedAt?: string;
+  revokedAt?: string;
+  createdAt: string;
+}
+
+export interface CreatedOrgInvite {
+  invite: OrgInvite;
+  token: string;
+}
+
+export interface PendingInvite {
+  id: string;
+  orgId: string;
+  orgName: string;
+  orgSlug: string;
+  role: OrgRole;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface OIDCTrustPolicy {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  name: string;
+  issuer: string;
+  audience: string;
+  repository: string;
+  refPattern?: string;
+  environment?: string;
+  scope: TokenScope;
+  pathPrefixes?: string[];
+  maxTtlSeconds: number;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface RewrapResult {
+  versionsRewrapped: number;
+  syncTargetsRewrapped: number;
+  currentKeyVersion: number;
 }
 
 // ─── Role helpers ──────────────────────────────────────────────────────────

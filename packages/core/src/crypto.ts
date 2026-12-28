@@ -27,6 +27,10 @@ export function generateSaltHex(): string {
   return bytesToHex(randomBytes(32));
 }
 
+export function itemAAD(itemId: string): string {
+  return `lockkeep:item:${itemId}`;
+}
+
 /**
  * Derive the vault encryption key and the verification hash from the master
  * password and server-stored KDF parameters. The 64-byte output is split: the
@@ -97,26 +101,27 @@ export async function importVaultKey(
 export async function encryptString(
   plaintext: string,
   key: CryptoKey,
+  aad?: string,
 ): Promise<Secret> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = new TextEncoder().encode(plaintext);
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv },
-    key,
-    data,
-  );
+  const alg: AesGcmParams = aad
+    ? { name: "AES-GCM", iv, additionalData: new TextEncoder().encode(aad) }
+    : { name: "AES-GCM", iv };
+  const ciphertext = await crypto.subtle.encrypt(alg, key, data);
   const full = new Uint8Array(ciphertext);
   return {
     ciphertext: bytesToHex(full.slice(0, full.length - 16)),
     iv: bytesToHex(iv),
     tag: bytesToHex(full.slice(full.length - 16)),
-    version: 1,
+    version: aad ? 2 : 1,
   };
 }
 
 export async function decryptString(
   secret: Secret,
   key: CryptoKey,
+  aad?: string,
 ): Promise<string> {
   const encryptedBytes = hexToBytes(secret.ciphertext);
   const ivBytes = hexToBytes(secret.iv);
@@ -124,40 +129,48 @@ export async function decryptString(
   const full = new Uint8Array(encryptedBytes.length + tagBytes.length);
   full.set(encryptedBytes, 0);
   full.set(tagBytes, encryptedBytes.length);
-  const decrypted = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: ivBytes },
-    key,
-    full,
-  );
+  const alg: AesGcmParams =
+    secret.version === 2 && aad
+      ? {
+          name: "AES-GCM",
+          iv: ivBytes,
+          additionalData: new TextEncoder().encode(aad),
+        }
+      : { name: "AES-GCM", iv: ivBytes };
+  const decrypted = await crypto.subtle.decrypt(alg, key, full);
   return new TextDecoder().decode(decrypted);
 }
 
 export async function encryptJSON(
   value: unknown,
   key: CryptoKey,
+  aad?: string,
 ): Promise<Secret> {
-  return encryptString(JSON.stringify(value), key);
+  return encryptString(JSON.stringify(value), key, aad);
 }
 
 export async function decryptJSON<T>(
   secret: Secret,
   key: CryptoKey,
+  aad?: string,
 ): Promise<T> {
-  return JSON.parse(await decryptString(secret, key)) as T;
+  return JSON.parse(await decryptString(secret, key, aad)) as T;
 }
 
 export async function encryptFields(
   fields: ItemFields,
   key: CryptoKey,
+  aad?: string,
 ): Promise<Secret> {
-  return encryptJSON(fields, key);
+  return encryptJSON(fields, key, aad);
 }
 
 export async function decryptItem(
   item: VaultItem,
   key: CryptoKey,
 ): Promise<DecryptedItem> {
-  const plaintext = await decryptString(item.secret, key);
+  const aad = item.secret.version === 2 ? itemAAD(item.id) : undefined;
+  const plaintext = await decryptString(item.secret, key, aad);
   const parsed = JSON.parse(plaintext) as unknown;
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new Error("vault item does not contain a fields object");
@@ -174,8 +187,12 @@ export async function decryptItems(
       try {
         return await decryptItem(item, key);
       } catch {
-        // A single corrupt/foreign item should not blank the whole vault.
-        return { ...item, fields: { body: "" } as ItemFields };
+        // Mark corrupt items explicitly so callers never overwrite them blindly.
+        return {
+          ...item,
+          fields: blankFields(item.type),
+          corrupt: true,
+        };
       }
     }),
   );
@@ -201,8 +218,7 @@ export function blankFields(type: VaultItemType): ItemFields {
 export function itemSubtitle(item: VaultItem): string {
   const meta = item.metadata ?? {};
   const url = typeof meta.url === "string" ? meta.url : "";
-  const username =
-    typeof meta.username === "string" ? meta.username : "";
+  const username = typeof meta.username === "string" ? meta.username : "";
   if (url && username) return `${username} · ${prettyHost(url)}`;
   if (url) return prettyHost(url);
   if (username) return username;
@@ -220,23 +236,86 @@ function prettyHost(raw: string): string {
 export function hostOf(url: string | undefined): string {
   if (!url) return "";
   try {
-    return new URL(url.includes("://") ? url : `https://${url}`).hostname;
+    return new URL(url.includes("://") ? url : `https://${url}`).hostname.toLowerCase();
   } catch {
     return "";
   }
 }
 
+function parseUrlParts(raw: string | undefined): { protocol: string; hostname: string } {
+  if (!raw) return { protocol: "", hostname: "" };
+  const trimmed = raw.trim();
+  if (!trimmed) return { protocol: "", hostname: "" };
+  const hasScheme = trimmed.includes("://");
+  try {
+    const u = new URL(hasScheme ? trimmed : `https://${trimmed}`);
+    return {
+      protocol: hasScheme ? u.protocol.toLowerCase() : "",
+      hostname: u.hostname.toLowerCase(),
+    };
+  } catch {
+    return { protocol: "", hostname: "" };
+  }
+}
+
+const MULTI_TENANT_SUFFIXES = new Set([
+  "github.io",
+  "gitlab.io",
+  "vercel.app",
+  "netlify.app",
+  "herokuapp.com",
+  "pages.dev",
+  "fly.dev",
+  "appspot.com",
+  "amazonaws.com",
+  "cloudfront.net",
+  "azurewebsites.net",
+  "workers.dev",
+  "onrender.com",
+  "railway.app",
+  "web.app",
+  "firebaseapp.com",
+  "co.uk",
+  "com.au",
+  "co.jp",
+  "org.uk",
+]);
+
+function isPublicOrMultiTenantSuffix(domain: string): boolean {
+  if (!domain.includes(".")) return true;
+  return MULTI_TENANT_SUFFIXES.has(domain);
+}
+
 export function matchItemToHost(
   item: { type: VaultItemType; metadata?: Record<string, unknown> },
-  hostname: string,
+  targetUrlOrHost: string,
 ): boolean {
   if (item.type !== "login") return false;
   const meta = item.metadata ?? {};
-  const host = hostOf(typeof meta.url === "string" ? meta.url : "");
-  if (!host || !hostname) return false;
-  return (
-    hostname === host ||
-    hostname.endsWith(`.${host}`) ||
-    host.endsWith(`.${hostname}`)
-  );
+  const storedRaw = typeof meta.url === "string" ? meta.url : "";
+  const stored = parseUrlParts(storedRaw);
+  const target = parseUrlParts(targetUrlOrHost);
+  if (!stored.hostname || !target.hostname) return false;
+
+  // Never autofill an https:// credential onto an insecure http:// page.
+  if (stored.protocol === "https:" && target.protocol === "http:") {
+    return false;
+  }
+
+  if (target.hostname === stored.hostname) return true;
+
+  // Allow subdomain matching only when the parent domain is not a multi-tenant suffix.
+  if (
+    target.hostname.endsWith(`.${stored.hostname}`) &&
+    !isPublicOrMultiTenantSuffix(stored.hostname)
+  ) {
+    return true;
+  }
+  if (
+    stored.hostname.endsWith(`.${target.hostname}`) &&
+    !isPublicOrMultiTenantSuffix(target.hostname)
+  ) {
+    return true;
+  }
+  return false;
 }
