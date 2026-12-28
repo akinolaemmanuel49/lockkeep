@@ -118,3 +118,12 @@ Implemented in `lockkeep-backend/internal/cisync/github.go`:
 - **Lost personal master password**: Cannot be recovered by the server. Resetting/replacing the vault cannot decrypt old `personal_vault_items`.
 - **`LOCKKEEP_KEK` must be persistent**: Rotating or losing `LOCKKEEP_KEK` without re-encrypting makes all existing `org_secret_versions` and `org_sync_targets` PATs unreadable.
 - **Keep `LOCKKEEP_KEK`, `JWT_SECRET`, and `JWT_REFRESH_SECRET` out of git**: Configure them via `.env` / deployment secrets only.
+
+
+---
+
+## 5. Admin Platform Privacy Boundary
+
+- **Allowlist (`ADMIN_EMAILS`)**: `/admin/*` routes on both `personal-api` and `org-api` require an authenticated JWT whose account email is listed in `ADMIN_EMAILS` (`403 forbidden` otherwise).
+- **Zero Secret Access**: Admin handlers never query `personal_vault_items`, `org_secret_paths`, `org_secret_versions`, `org_service_tokens`, or `org_sync_targets`. Even MongoDB `dbStats` explicitly omits `objects` (document counts) and returns only aggregate byte sizes (`dataSizeBytes`, `storageSizeBytes`, `indexSizeBytes`, `fsUsedBytes`, `fsTotalBytes`), `collections`, and `pingLatencyMs`.
+- **Platform UI Defaults**: `GET /api/personal/v1/ui-settings` serves non-sensitive appearance defaults (`corners`, `defaultTheme`, `density`) that individual users can override locally in their browser.

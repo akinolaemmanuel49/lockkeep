@@ -22,7 +22,8 @@ read the current version.
 ├── apps/
 │   ├── personal/            React web app for the personal vault
 │   ├── personal-extension/  WXT + React MV3 browser extension
-│   └── org/                 React web app for organizations
+│   ├── org/                 React web app for organizations
+│   └── admin/               React web app for privacy-preserving metrics & UI defaults
 ├── ci/
 │   └── github-action/       Composite GitHub Action to pull CI secrets
 ├── docs/
@@ -166,6 +167,7 @@ Both processes read the same `.env`. Run them in separate terminals, or set
 ```bash
 npm run dev:personal    # http://localhost:5173
 npm run dev:org         # http://localhost:5174
+npm run dev:admin       # http://localhost:5175
 npm run dev:extension   # WXT dev build for the browser extension
 ```
 
@@ -191,6 +193,7 @@ The apps default to `http://localhost:8000/api/personal/v1` and
 | `LOCKKEEP_KEKS` | `org-api` | Optional comma-separated versioned KEK ring (`1:<k1>,2:<k2>`) for rotation |
 | `LOCKKEEP_KEK_VERSION` | `org-api` | Active KEK version to use for new writes |
 | `OIDC_JWKS_URL` | `org-api` | JWKS endpoint for GitHub Actions OIDC verification |
+| `ADMIN_EMAILS` | both | Comma-separated email allowlist for `/admin/*` endpoints |
 
 If `LOCKKEEP_KEK` is empty, `org-api` generates an ephemeral key and logs a
 warning; restarting the service then makes existing shared secrets unreadable.
@@ -210,6 +213,9 @@ Always set it outside local experimentation.
 | `POST` | `/auth/refresh` | Rotate the access & refresh token pair |
 | `POST` | `/auth/logout` | Revoke the active refresh session and clear cookie |
 | `GET` | `/crypto-policy` | Current KDF parameters |
+| `GET` | `/ui-settings` | Public platform UI defaults (corners, theme, density) |
+| `GET` | `/admin/metrics` | Privacy-preserving runtime/HTTP/storage telemetry (`ADMIN_EMAILS` only) |
+| `GET/PUT` | `/admin/ui-settings` | Read or update platform UI defaults (`ADMIN_EMAILS` only) |
 | `GET` | `/me` | Account, profile, and vault summary |
 | `PATCH` | `/me` | Update the display name |
 | `POST` | `/me/password` | Change the account password (revokes active sessions) |
@@ -265,6 +271,7 @@ project-scoped service token (`Authorization: Bearer lk_svc_...`).
 | `GET` | `/ci/secrets` | Export project env vars & secrets (`json`, `dotenv`, `shell`, `github-env`) |
 | `PUT` | `/ci/secrets` | Create or update secrets from CI (`write` token required) |
 | `GET` | `/orgs/:orgSlug/audit` | Read audit events |
+| `GET` | `/admin/metrics` | Privacy-preserving runtime/HTTP/storage telemetry (`ADMIN_EMAILS` only) |
 
 ---
 
@@ -290,9 +297,11 @@ project-scoped service token (`Authorization: Bearer lk_svc_...`).
 |---|---|
 | `npm run dev:personal` | Run the personal web app |
 | `npm run dev:org` | Run the organization web app |
+| `npm run dev:admin` | Run the platform admin web app |
 | `npm run dev:extension` | Run the extension in dev mode |
 | `npm run build:personal` | Build the personal web app |
 | `npm run build:org` | Build the organization web app |
+| `npm run build:admin` | Build the platform admin web app |
 | `npm run build:extension` | Build the extension |
 | `npm run typecheck` | Type-check every npm workspace |
 | `npm test` | Run `@lockkeep/core` Vitest unit tests |
@@ -311,6 +320,7 @@ list.
 | `make start-org-api` | Start only the organizations API |
 | `make start-personal` | Start only the personal web app |
 | `make start-org` | Start only the organizations web app |
+| `make start-admin` | Start only the platform admin web app |
 | `make start-backend` | Start both APIs together |
 | `make start` | Start both APIs and both web apps |
 | `make start-all` | Start everything, including the extension |
