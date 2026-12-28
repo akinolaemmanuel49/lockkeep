@@ -408,3 +408,48 @@ export function canManageOrg(role: OrgRole): boolean {
 export function canDeleteOrg(role: OrgRole): boolean {
   return role === "owner";
 }
+
+
+// ─── Platform UI & Privacy-Preserving Resource Metrics ────────────────────
+
+export interface PlatformUISettings {
+  id: string;
+  corners: "rounded" | "sharp";
+  defaultTheme: "system" | "light" | "dark";
+  density: "comfortable" | "compact";
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface ResourceMetrics {
+  service: string;
+  status: string;
+  uptimeSeconds: number;
+  goVersion: string;
+  numCpu: number;
+  numGoroutine: number;
+  memory: {
+    allocBytes: number;
+    heapInuseBytes: number;
+    sysBytes: number;
+    totalAllocBytes: number;
+    numGc: number;
+  };
+  http: {
+    totalRequests: number;
+    inFlight: number;
+    status2xx: number;
+    status4xx: number;
+    status5xx: number;
+    avgLatencyMs: number;
+  };
+  storage: {
+    dataSizeBytes: number;
+    storageSizeBytes: number;
+    indexSizeBytes: number;
+    fsUsedBytes: number;
+    fsTotalBytes: number;
+    collections: number;
+    pingLatencyMs: number;
+  };
+}

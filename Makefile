@@ -6,6 +6,7 @@ PERSONAL_API_PORT ?= 8000
 ORG_API_PORT ?= 8001
 PERSONAL_APP_PORT ?= 5173
 ORG_APP_PORT ?= 5174
+ADMIN_APP_PORT ?= 5175
 
 # ─── Setup ────────────────────────────────────────────────────────────────
 
@@ -33,7 +34,7 @@ install-go: ## Download Go module dependencies
 
 # ─── Start individual services ────────────────────────────────────────────
 
-.PHONY: start-personal-api start-org-api start-personal start-org start-extension
+.PHONY: start-personal-api start-org-api start-personal start-org start-admin start-extension
 
 start-personal-api: ## Start the personal vault API
 	cd $(BACKEND_DIR) && PORT=$(PERSONAL_API_PORT) go run ./cmd/personal-api
@@ -46,6 +47,9 @@ start-personal: ## Start the personal vault web app
 
 start-org: ## Start the organizations web app
 	npm run dev -w @lockkeep/org -- --port $(ORG_APP_PORT)
+
+start-admin: ## Start the platform admin web app
+	npm run dev -w @lockkeep/admin -- --port $(ADMIN_APP_PORT)
 
 start-extension: ## Start the browser extension dev build
 	npm run dev -w @lockkeep/extension
@@ -156,6 +160,9 @@ build-personal: ## Build the personal web app
 
 build-org: ## Build the organizations web app
 	npm run build:org
+
+build-admin: ## Build the platform admin web app
+	npm run build:admin
 
 build-extension: ## Build the browser extension
 	npm run build:extension

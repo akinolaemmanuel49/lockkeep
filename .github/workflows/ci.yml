@@ -43,4 +43,5 @@ jobs:
       - run: npm test
       - run: npm run build:personal
       - run: npm run build:org
+      - run: npm run build:admin
       - run: npm run build:extension

@@ -18,8 +18,10 @@ import type {
   OrgSummary,
   Organization,
   PendingInvite,
+  PlatformUISettings,
   Profile,
   Project,
+  ResourceMetrics,
   RewrapResult,
   Secret,
   SecretDiff,
@@ -401,6 +403,26 @@ export class PersonalClient extends HttpClient {
 
   deleteItem(id: string): Promise<void> {
     return this.request(`/me/vault/items/${id}`, { method: "DELETE" });
+  }
+
+  getUISettings(): Promise<PlatformUISettings> {
+    return this.raw("/ui-settings");
+  }
+
+  getAdminMetrics(): Promise<ResourceMetrics> {
+    return this.request("/admin/metrics");
+  }
+
+  getAdminUISettings(): Promise<PlatformUISettings> {
+    return this.request("/admin/ui-settings");
+  }
+
+  updateAdminUISettings(input: {
+    corners: "rounded" | "sharp";
+    defaultTheme: "system" | "light" | "dark";
+    density: "comfortable" | "compact";
+  }): Promise<PlatformUISettings> {
+    return this.request("/admin/ui-settings", { method: "PUT", body: input });
   }
 }
 
@@ -847,6 +869,10 @@ export class OrgClient extends HttpClient {
       `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/sync-targets/${targetId}/sync`,
       { method: "POST" },
     );
+  }
+
+  getAdminMetrics(): Promise<ResourceMetrics> {
+    return this.request("/admin/metrics");
   }
 }
 
