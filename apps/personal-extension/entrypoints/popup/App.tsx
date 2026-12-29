@@ -60,13 +60,8 @@ import {
   typeLabel,
 } from "../../lib/itemFields";
 import {
-  DEFAULT_DISPLAY_PREFS,
-  DISPLAY_PREFS_KEY,
   SESSION_TTL_MS,
   type CapturedLogin,
-  type DisplayMode,
-  type DisplayPrefs,
-  type DockSide,
   type RuntimeMessage,
   type VaultSession,
 } from "../../lib/messages";
@@ -74,12 +69,6 @@ import {
 type Phase = "loading" | "anon" | "novault" | "locked" | "unlocked";
 type PopupView = "vault" | "health" | "generator" | "settings" | "edit";
 type CategoryFilter = "all" | "favorites" | VaultItemType;
-
-function readSurface(): DisplayMode {
-  if (typeof window === "undefined") return "popup";
-  const raw = new URLSearchParams(window.location.search).get("surface");
-  return raw === "docked" || raw === "undocked" ? raw : "popup";
-}
 
 export function App() {
   const [apiUrl, setApiUrl] = useState(() => getConfiguredApiUrl());
@@ -99,8 +88,6 @@ function PopupApp({
   onApiUrlChange: (url: string) => void;
 }) {
   const { corners } = useTheme();
-  const surface = useMemo(() => readSurface(), []);
-  const [displayPrefs, setDisplayPrefs] = useState<DisplayPrefs>(DEFAULT_DISPLAY_PREFS);
   const [phase, setPhase] = useState<Phase>("loading");
   const [view, setView] = useState<PopupView>("vault");
   const [category, setCategory] = useState<CategoryFilter>("all");
@@ -147,92 +134,8 @@ function PopupApp({
     }
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    void browser.runtime
-      .sendMessage({ type: "LK_GET_DISPLAY_PREFS" } satisfies RuntimeMessage)
-      .then((res) => {
-        const prefs = (res as { prefs?: DisplayPrefs } | undefined)?.prefs;
-        if (!cancelled && prefs) setDisplayPrefs(prefs);
-      })
-      .catch(() => undefined);
-
-    const onStorageChange = (
-      changes: Record<string, { newValue?: unknown }>,
-      areaName: string,
-    ) => {
-      if (areaName !== "local" || !changes[DISPLAY_PREFS_KEY]) return;
-      const next = changes[DISPLAY_PREFS_KEY].newValue as
-        | Partial<DisplayPrefs>
-        | undefined;
-      if (!next) return;
-      setDisplayPrefs({
-        mode:
-          next.mode === "docked" ||
-          next.mode === "popup" ||
-          next.mode === "undocked"
-            ? next.mode
-            : DEFAULT_DISPLAY_PREFS.mode,
-        dockSide:
-          next.dockSide === "left" || next.dockSide === "right"
-            ? next.dockSide
-            : DEFAULT_DISPLAY_PREFS.dockSide,
-      });
-    };
-
-    try {
-      browser.storage?.onChanged?.addListener(onStorageChange);
-    } catch {
-      // Ignore outside extension context.
-    }
-    return () => {
-      cancelled = true;
-      try {
-        browser.storage?.onChanged?.removeListener(onStorageChange);
-      } catch {
-        // Ignore outside extension context.
-      }
-    };
-  }, []);
-
-  const applyDisplayPrefs = useCallback(
-    async (next: DisplayPrefs, activate = true) => {
-      setDisplayPrefs(next);
-      try {
-        await browser.runtime.sendMessage({
-          type: "LK_SET_DISPLAY_PREFS",
-          prefs: next,
-          activate,
-        } satisfies RuntimeMessage);
-        if (activate && surface === "popup" && next.mode !== "popup") {
-          window.close();
-        }
-      } catch (err) {
-        setStatus(errorMessage(err));
-      }
-    },
-    [surface],
-  );
-
   const loadTab = useCallback(async () => {
     try {
-      if (surface === "docked") {
-        const current = await browser.tabs.getCurrent();
-        if (current) {
-          setTab({ id: current.id, url: current.url });
-          return;
-        }
-      }
-      if (surface === "undocked") {
-        const windows = await browser.windows.getAll({
-          populate: true,
-          windowTypes: ["normal"],
-        });
-        const targetWin = windows.find((w) => w.focused) ?? windows[0];
-        const active = targetWin?.tabs?.find((t) => t.active);
-        setTab({ id: active?.id, url: active?.url });
-        return;
-      }
       const [active] = await browser.tabs.query({
         active: true,
         currentWindow: true,
@@ -241,34 +144,7 @@ function PopupApp({
     } catch {
       setTab({});
     }
-  }, [surface]);
-
-  useEffect(() => {
-    if (surface !== "undocked") return;
-    const onActivated = () => void loadTab();
-    const onUpdated = (
-      _tabId: number,
-      changeInfo: { url?: string; status?: string },
-    ) => {
-      if (changeInfo.url || changeInfo.status === "complete") {
-        void loadTab();
-      }
-    };
-    try {
-      browser.tabs.onActivated.addListener(onActivated);
-      browser.tabs.onUpdated.addListener(onUpdated);
-    } catch {
-      // Ignore outside extension context.
-    }
-    return () => {
-      try {
-        browser.tabs.onActivated.removeListener(onActivated);
-        browser.tabs.onUpdated.removeListener(onUpdated);
-      } catch {
-        // Ignore outside extension context.
-      }
-    };
-  }, [loadTab, surface]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -455,9 +331,7 @@ function PopupApp({
       } satisfies RuntimeMessage)) as { ok?: boolean };
       if (res?.ok) {
         setStatus("Filled on this page.");
-        if (surface === "popup") {
-          window.setTimeout(() => window.close(), 550);
-        }
+        window.setTimeout(() => window.close(), 550);
       } else {
         setStatus("No password field found on this page.");
       }
@@ -678,33 +552,6 @@ function PopupApp({
         {phase !== "loading" && phase !== "anon" && (
           <IconButton icon="logout" label="Sign out" onClick={signOut} />
         )}
-        {surface === "docked" && (
-          <>
-            <IconButton
-              icon={displayPrefs.dockSide === "right" ? "chevronLeft" : "chevronRight"}
-              label={
-                displayPrefs.dockSide === "right"
-                  ? "Dock sidebar to left"
-                  : "Dock sidebar to right"
-              }
-              onClick={() =>
-                void applyDisplayPrefs({
-                  mode: "docked",
-                  dockSide: displayPrefs.dockSide === "right" ? "left" : "right",
-                })
-              }
-            />
-            <IconButton
-              icon="x"
-              label="Close sidebar"
-              onClick={() => {
-                void browser.runtime
-                  .sendMessage({ type: "LK_CLOSE_SIDEBAR" } satisfies RuntimeMessage)
-                  .catch(() => undefined);
-              }}
-            />
-          </>
-        )}
       </header>
 
       <div className="popup-body">
@@ -718,8 +565,6 @@ function PopupApp({
 
         {view === "settings" ? (
           <SettingsView
-            displayPrefs={displayPrefs}
-            onChangeDisplayPrefs={(next) => void applyDisplayPrefs(next, true)}
             onSaved={(nextUrl) => {
               onApiUrlChange(nextUrl);
               setView("vault");
@@ -978,33 +823,10 @@ function PopupApp({
           icon="external"
           onClick={() => window.open(PERSONAL_APP_URL, "_blank", "noopener")}
         >
-          Vault
+          Open vault
         </Button>
         <div className="grow" />
-        <div className="popup-mode-switch" role="group" aria-label="Extension display mode">
-          {(
-            [
-              { id: "docked", label: "Docked" },
-              { id: "popup", label: "Popup" },
-              { id: "undocked", label: "Undocked" },
-            ] as const
-          ).map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className="popup-mode-btn"
-              data-active={displayPrefs.mode === m.id ? "true" : "false"}
-              onClick={() =>
-                void applyDisplayPrefs({
-                  ...displayPrefs,
-                  mode: m.id,
-                })
-              }
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
+        <span className="small subtle">Zero-knowledge</span>
       </footer>
     </div>
   );
@@ -1343,13 +1165,9 @@ function GeneratorView({
 }
 
 function SettingsView({
-  displayPrefs,
-  onChangeDisplayPrefs,
   onSaved,
   onBack,
 }: {
-  displayPrefs: DisplayPrefs;
-  onChangeDisplayPrefs: (next: DisplayPrefs) => void;
   onSaved: (nextApiUrl: string) => void;
   onBack: () => void;
 }) {
@@ -1369,42 +1187,6 @@ function SettingsView({
         <Button size="sm" variant="ghost" onClick={onBack}>
           Back
         </Button>
-      </div>
-
-      <div className="row" style={{ gap: 8 }}>
-        <div className="grow">
-          <Field label="Display mode">
-            <Select
-              value={displayPrefs.mode}
-              onChange={(e) =>
-                onChangeDisplayPrefs({
-                  ...displayPrefs,
-                  mode: e.target.value as DisplayMode,
-                })
-              }
-            >
-              <option value="docked">Docked sidebar</option>
-              <option value="popup">Toolbar popup</option>
-              <option value="undocked">Undocked window</option>
-            </Select>
-          </Field>
-        </div>
-        <div className="grow">
-          <Field label="Sidebar side">
-            <Select
-              value={displayPrefs.dockSide}
-              onChange={(e) =>
-                onChangeDisplayPrefs({
-                  ...displayPrefs,
-                  dockSide: e.target.value as DockSide,
-                })
-              }
-            >
-              <option value="right">Right (default)</option>
-              <option value="left">Left</option>
-            </Select>
-          </Field>
-        </div>
       </div>
 
       <Field label="Corner style">

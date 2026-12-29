@@ -1,8 +1,4 @@
-import type {
-  AutofillCandidate,
-  DockSide,
-  RuntimeMessage,
-} from "../lib/messages";
+import type { AutofillCandidate, RuntimeMessage } from "../lib/messages";
 
 function isVisibleInput(input: HTMLInputElement): boolean {
   if (input.disabled || input.readOnly) return false;
@@ -558,119 +554,11 @@ function createAutofillController() {
   window.addEventListener("resize", positionMenu);
 }
 
-const SIDEBAR_CSS = `
-  :host {
-    all: initial;
-  }
-  .lk-sidebar {
-    position: fixed;
-    top: 0;
-    bottom: 0;
-    width: min(390px, 100vw);
-    max-width: 100vw;
-    height: 100vh;
-    height: 100dvh;
-    z-index: 2147483647;
-    background: #ffffff;
-    pointer-events: auto;
-    display: flex;
-    flex-direction: column;
-  }
-  .lk-sidebar[data-side="right"] {
-    right: 0;
-    left: auto;
-    border-left: 1px solid #e2e8f0;
-    box-shadow: -8px 0 30px rgba(15, 23, 42, 0.22);
-  }
-  .lk-sidebar[data-side="left"] {
-    left: 0;
-    right: auto;
-    border-right: 1px solid #e2e8f0;
-    box-shadow: 8px 0 30px rgba(15, 23, 42, 0.22);
-  }
-  .lk-sidebar-frame {
-    width: 100%;
-    height: 100%;
-    border: 0;
-    display: block;
-    flex: 1;
-  }
-  @media (prefers-color-scheme: dark) {
-    .lk-sidebar {
-      background: #0c0c11;
-    }
-    .lk-sidebar[data-side="right"] {
-      border-left-color: #262631;
-      box-shadow: -8px 0 34px rgba(0, 0, 0, 0.55);
-    }
-    .lk-sidebar[data-side="left"] {
-      border-right-color: #262631;
-      box-shadow: 8px 0 34px rgba(0, 0, 0, 0.55);
-    }
-  }
-`;
-
-function createSidebarController() {
-  let host: HTMLDivElement | null = null;
-  let panel: HTMLDivElement | null = null;
-  let frame: HTMLIFrameElement | null = null;
-
-  function open(dockSide: DockSide): void {
-    if (host && host.isConnected && panel) {
-      panel.dataset.side = dockSide;
-      return;
-    }
-    host = document.createElement("div");
-    host.setAttribute("data-lockkeep-sidebar", "");
-    host.style.cssText =
-      "position:fixed;z-index:2147483647;top:0;left:0;width:0;height:0;pointer-events:none;";
-    const shadow = host.attachShadow({ mode: "closed" });
-
-    const style = document.createElement("style");
-    style.textContent = SIDEBAR_CSS;
-
-    panel = document.createElement("div");
-    panel.className = "lk-sidebar";
-    panel.dataset.side = dockSide;
-
-    frame = document.createElement("iframe");
-    frame.className = "lk-sidebar-frame";
-    frame.src = browser.runtime.getURL(
-      `/popup.html?surface=docked&side=${dockSide}`,
-    );
-    frame.title = "LockKeep Personal Vault";
-
-    panel.appendChild(frame);
-    shadow.append(style, panel);
-    (document.documentElement || document.body).appendChild(host);
-  }
-
-  function close(): void {
-    if (host) {
-      host.remove();
-    }
-    host = null;
-    panel = null;
-    frame = null;
-  }
-
-  function toggle(dockSide: DockSide): void {
-    if (host && host.isConnected) {
-      close();
-    } else {
-      open(dockSide);
-    }
-  }
-
-  return { open, close, toggle };
-}
-
 export default defineContentScript({
   matches: ["http://*/*", "https://*/*"],
   runAt: "document_idle",
   main() {
     createAutofillController();
-    const sidebar = createSidebarController();
 
     browser.runtime.onMessage.addListener(
       (message: RuntimeMessage, _sender, sendResponse) => {
@@ -680,21 +568,6 @@ export default defineContentScript({
         }
         if (message?.type === "LK_FILL") {
           sendResponse({ ok: fillCredentials(message.username, message.password) });
-          return false;
-        }
-        if (message?.type === "LK_OPEN_SIDEBAR") {
-          sidebar.open(message.dockSide);
-          sendResponse({ ok: true });
-          return false;
-        }
-        if (message?.type === "LK_TOGGLE_SIDEBAR") {
-          sidebar.toggle(message.dockSide);
-          sendResponse({ ok: true });
-          return false;
-        }
-        if (message?.type === "LK_CLOSE_SIDEBAR") {
-          sidebar.close();
-          sendResponse({ ok: true });
           return false;
         }
         return false;

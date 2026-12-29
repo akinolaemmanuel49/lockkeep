@@ -1,84 +1,87 @@
+html {
+  scrollbar-gutter: auto;
+}
+
 html,
 body {
+  width: 380px;
+  height: 560px;
   margin: 0;
-}
-
-:root[data-surface="popup"] body,
-:root[data-surface="popup"] {
-  width: min(380px, 100vw);
-  min-height: 220px;
-}
-
-:root[data-surface="docked"],
-:root[data-surface="docked"] body,
-:root[data-surface="docked"] #root,
-:root[data-surface="undocked"],
-:root[data-surface="undocked"] body,
-:root[data-surface="undocked"] #root {
-  width: 100%;
-  height: 100%;
-}
-
-body {
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 #root {
-  min-height: 100%;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
 }
 
 .popup-shell {
   display: flex;
   flex-direction: column;
-  min-height: 220px;
-  max-height: 560px;
-}
-
-:root[data-surface="docked"] .popup-shell,
-:root[data-surface="undocked"] .popup-shell {
-  height: 100vh;
-  height: 100dvh;
-  min-height: 100vh;
-  min-height: 100dvh;
-  max-height: none;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
 }
 
 .popup-head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 11px 12px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
 
 .popup-body {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 12px;
   overflow-y: auto;
-  scrollbar-gutter: stable;
-  flex: 1;
+  scrollbar-width: thin;
 }
 
 .popup-foot {
+  flex: 0 0 auto;
   border-top: 1px solid var(--border);
-  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  padding: 8px 12px;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
   background: var(--surface-2);
+}
+
+/* Keep popup controls compact instead of inheriting mobile-first 40px/16px touch sizing */
+.popup-shell .btn {
+  height: 32px;
+  font-size: 12.5px;
+}
+.popup-shell .btn-sm {
+  height: 28px;
+}
+.popup-shell .btn-lg {
+  height: 38px;
+}
+.popup-shell .btn-icon {
+  width: 30px;
+  height: 30px;
+}
+.popup-shell .input,
+.popup-shell .select {
+  height: 34px;
+  font-size: 13px;
+}
+.popup-shell .textarea {
+  font-size: 13px;
 }
 
 .popup-cats {
   display: flex;
   align-items: center;
-  gap: 4px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: none;
-}
-.popup-cats::-webkit-scrollbar {
-  display: none;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 .popup-cat {
@@ -175,34 +178,4 @@ body {
 }
 :root[data-density="compact"] .popup-foot {
   padding: 6px 10px;
-}
-
-.popup-mode-switch {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 8px);
-  background: var(--surface);
-  overflow: hidden;
-}
-
-.popup-mode-btn {
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 500;
-  padding: 3px 7px;
-  cursor: pointer;
-  line-height: 1.3;
-  transition: background 120ms ease, color 120ms ease;
-}
-.popup-mode-btn:hover {
-  color: var(--text);
-  background: var(--surface-2);
-}
-.popup-mode-btn[data-active="true"] {
-  background: var(--accent-weak);
-  color: var(--accent);
-  font-weight: 600;
 }
