@@ -1,4 +1,4 @@
-import { createClients, localStorageTokens } from "@lockkeep/core";
+import { createClients, memoryTokens } from "@lockkeep/core";
 
 export const PERSONAL_API_URL =
   import.meta.env.VITE_PERSONAL_API_URL ??
@@ -10,10 +10,11 @@ export const ORG_API_URL =
 export const PERSONAL_APP_URL =
   import.meta.env.VITE_PERSONAL_APP_URL ?? "http://localhost:5173";
 
-export const tokens = localStorageTokens("lockkeep.org.tokens");
+export const tokens = memoryTokens();
 
 export const clients = createClients({
   personalUrl: PERSONAL_API_URL,
   orgUrl: ORG_API_URL,
   tokens,
+  credentials: "include",
 });

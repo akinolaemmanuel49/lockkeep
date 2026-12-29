@@ -1,17 +1,30 @@
 import type {
   Account,
-  AuthResult,
   AuditEvent,
+  AuditFilter,
+  AuditPage,
+  AuthResult,
+  CreatedOrgInvite,
   CreatedServiceToken,
   KDFParams,
   KeyKind,
+  MFAEnableResult,
+  MFASetupResult,
   MeResult,
   Member,
+  OIDCTrustPolicy,
+  OrgInvite,
   OrgRole,
   OrgSummary,
   Organization,
+  PendingInvite,
+  PlatformUISettings,
   Profile,
   Project,
+  ResourceMetrics,
+  RewrapResult,
+  Secret,
+  SecretDiff,
   SecretPath,
   SecretVersionInfo,
   SecretView,
@@ -33,6 +46,18 @@ export interface Tokens {
 export interface TokensAdapter {
   get(): Tokens | null;
   set(tokens: Tokens | null): void;
+}
+
+export function memoryTokens(): TokensAdapter {
+  let current: Tokens | null = null;
+  return {
+    get() {
+      return current;
+    },
+    set(tokens) {
+      current = tokens;
+    },
+  };
 }
 
 export function localStorageTokens(
@@ -87,6 +112,7 @@ export interface ClientOptions {
   baseUrl: string;
   tokens: TokensAdapter;
   fetchImpl?: typeof fetch;
+  credentials?: RequestCredentials;
 }
 
 type Init = Omit<RequestInit, "body"> & { body?: unknown };
@@ -95,6 +121,7 @@ export class HttpClient {
   protected readonly baseUrl: string;
   readonly tokens: TokensAdapter;
   private readonly fetchImpl: typeof fetch;
+  private readonly credentials?: RequestCredentials;
   private refreshHandler: (() => Promise<void>) | null = null;
   private refreshing: Promise<void> | null = null;
 
@@ -102,6 +129,7 @@ export class HttpClient {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
     this.tokens = opts.tokens;
     this.fetchImpl = opts.fetchImpl ?? fetch.bind(globalThis);
+    this.credentials = opts.credentials;
   }
 
   setRefreshHandler(handler: () => Promise<void>): void {
@@ -124,6 +152,7 @@ export class HttpClient {
     try {
       res = await this.fetchImpl(`${this.baseUrl}${path}`, {
         ...init,
+        credentials: init.credentials ?? this.credentials,
         headers,
         body:
           init.body === undefined || init.body instanceof FormData
@@ -202,10 +231,12 @@ export class PersonalClient extends HttpClient {
   }
 
   private applyAuth(res: AuthResult): AuthResult {
-    this.tokens.set({
-      accessToken: res.access_token,
-      refreshToken: res.refresh_token,
-    });
+    if (res.access_token) {
+      this.tokens.set({
+        accessToken: res.access_token,
+        refreshToken: res.refresh_token ?? "",
+      });
+    }
     return res;
   }
 
@@ -226,21 +257,64 @@ export class PersonalClient extends HttpClient {
       method: "POST",
       body: input,
     });
+    if (!res.mfa_required) {
+      this.applyAuth(res);
+    }
+    return res;
+  }
+
+  async loginMfa(input: { mfa_token: string; code: string }): Promise<AuthResult> {
+    const res = await this.raw<AuthResult>("/auth/login/mfa", {
+      method: "POST",
+      body: input,
+    });
     return this.applyAuth(res);
   }
 
   async refreshSession(): Promise<void> {
     const tokens = this.tokens.get();
-    if (!tokens) throw new ApiError(401, "unauthorized", "No session");
     const res = await this.raw<AuthResult>("/auth/refresh", {
       method: "POST",
-      body: { refresh_token: tokens.refreshToken },
+      body: tokens?.refreshToken ? { refresh_token: tokens.refreshToken } : {},
     });
     this.applyAuth(res);
   }
 
-  logout(): void {
-    this.tokens.set(null);
+  async logout(): Promise<void> {
+    const tokens = this.tokens.get();
+    try {
+      await this.raw("/auth/logout", {
+        method: "POST",
+        body: tokens?.refreshToken ? { refresh_token: tokens.refreshToken } : {},
+      });
+    } catch {
+      // Clear local tokens even if server logout fails.
+    } finally {
+      this.tokens.set(null);
+    }
+  }
+
+  setupMfa(): Promise<MFASetupResult> {
+    return this.request("/me/mfa/setup", { method: "POST" });
+  }
+
+  enableMfa(code: string): Promise<MFAEnableResult> {
+    return this.request("/me/mfa/enable", { method: "POST", body: { code } });
+  }
+
+  disableMfa(input: { password: string; code: string }): Promise<{ ok: boolean }> {
+    return this.request("/me/mfa/disable", { method: "POST", body: input });
+  }
+
+  async regenerateRecoveryCodes(input: {
+    password: string;
+    code: string;
+  }): Promise<string[]> {
+    const res = await this.request<{ recoveryCodes: string[] }>(
+      "/me/mfa/recovery-codes",
+      { method: "POST", body: input },
+    );
+    return res.recoveryCodes;
   }
 
   cryptoPolicy(): Promise<{
@@ -275,8 +349,18 @@ export class PersonalClient extends HttpClient {
   setupVault(input: {
     verificationHash: string;
     kdfParams: KDFParams;
+    reset?: boolean;
   }): Promise<{ ok: boolean }> {
     return this.request("/me/vault/setup", { method: "POST", body: input });
+  }
+
+  rotateVault(input: {
+    currentVerificationHash: string;
+    newVerificationHash: string;
+    kdfParams: KDFParams;
+    items: Array<{ id: string; secret: Secret }>;
+  }): Promise<{ ok: boolean }> {
+    return this.request("/me/vault/rotate", { method: "POST", body: input });
   }
 
   verifyVault(verificationHash: string): Promise<{
@@ -319,6 +403,26 @@ export class PersonalClient extends HttpClient {
 
   deleteItem(id: string): Promise<void> {
     return this.request(`/me/vault/items/${id}`, { method: "DELETE" });
+  }
+
+  getUISettings(): Promise<PlatformUISettings> {
+    return this.raw("/ui-settings");
+  }
+
+  getAdminMetrics(): Promise<ResourceMetrics> {
+    return this.request("/admin/metrics");
+  }
+
+  getAdminUISettings(): Promise<PlatformUISettings> {
+    return this.request("/admin/ui-settings");
+  }
+
+  updateAdminUISettings(input: {
+    corners: "rounded" | "sharp";
+    defaultTheme: "system" | "light" | "dark";
+    density: "comfortable" | "compact";
+  }): Promise<PlatformUISettings> {
+    return this.request("/admin/ui-settings", { method: "PUT", body: input });
   }
 }
 
@@ -504,11 +608,158 @@ export class OrgClient extends HttpClient {
     return res.versions;
   }
 
-  async listAudit(slug: string, limit = 100): Promise<AuditEvent[]> {
-    const res = await this.request<{ events: AuditEvent[] }>(
-      `/orgs/${encodeURIComponent(slug)}/audit?limit=${limit}`,
+  rollbackSecret(
+    slug: string,
+    projectSlug: string,
+    pathId: string,
+    version: number,
+  ): Promise<SecretView> {
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/secrets/${pathId}/rollback`,
+      { method: "POST", body: { version } },
     );
-    return res.events;
+  }
+
+  destroySecretVersion(
+    slug: string,
+    projectSlug: string,
+    pathId: string,
+    version: number,
+  ): Promise<{ ok: boolean }> {
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/secrets/${pathId}/versions/${version}/destroy`,
+      { method: "POST" },
+    );
+  }
+
+  diffSecretVersions(
+    slug: string,
+    projectSlug: string,
+    pathId: string,
+    from: number,
+    to: number,
+  ): Promise<SecretDiff> {
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/secrets/${pathId}/diff?from=${from}&to=${to}`,
+    );
+  }
+
+  async listAudit(slug: string, limit = 100): Promise<AuditEvent[]> {
+    const page = await this.listAuditPage(slug, { limit });
+    return page.events;
+  }
+
+  listAuditPage(slug: string, filter: AuditFilter = {}): Promise<AuditPage> {
+    const params = new URLSearchParams();
+    if (filter.limit) params.set("limit", String(filter.limit));
+    if (filter.offset) params.set("offset", String(filter.offset));
+    if (filter.action) params.set("action", filter.action);
+    if (filter.resourceType) params.set("resourceType", filter.resourceType);
+    if (filter.actorProfileId) params.set("actorProfileId", filter.actorProfileId);
+    if (filter.from) params.set("from", filter.from);
+    if (filter.to) params.set("to", filter.to);
+    const qs = params.toString();
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/audit${qs ? `?${qs}` : ""}`,
+    );
+  }
+
+  async listInvites(slug: string): Promise<OrgInvite[]> {
+    const res = await this.request<{ invites: OrgInvite[] }>(
+      `/orgs/${encodeURIComponent(slug)}/invites`,
+    );
+    return res.invites;
+  }
+
+  createInvite(
+    slug: string,
+    input: { email?: string; role: OrgRole; expiresInDays?: number },
+  ): Promise<CreatedOrgInvite> {
+    return this.request(`/orgs/${encodeURIComponent(slug)}/invites`, {
+      method: "POST",
+      body: input,
+    });
+  }
+
+  revokeInvite(slug: string, inviteId: string): Promise<void> {
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/invites/${inviteId}`,
+      { method: "DELETE" },
+    );
+  }
+
+  async listPendingInvites(): Promise<PendingInvite[]> {
+    const res = await this.request<{ invites: PendingInvite[] }>(
+      "/invites/pending",
+    );
+    return res.invites;
+  }
+
+  acceptInvite(token: string): Promise<OrgSummary> {
+    return this.request(`/invites/${encodeURIComponent(token)}/accept`, {
+      method: "POST",
+    });
+  }
+
+  declineInvite(token: string): Promise<void> {
+    return this.request(`/invites/${encodeURIComponent(token)}/decline`, {
+      method: "POST",
+    });
+  }
+
+  transferOwnership(slug: string, profileId: string): Promise<{ ok: boolean }> {
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/transfer-ownership`,
+      { method: "POST", body: { profileId } },
+    );
+  }
+
+  rewrapOrgSecrets(slug: string): Promise<RewrapResult> {
+    return this.request(`/orgs/${encodeURIComponent(slug)}/rewrap`, {
+      method: "POST",
+    });
+  }
+
+  async listOIDCPolicies(
+    slug: string,
+    projectSlug: string,
+  ): Promise<OIDCTrustPolicy[]> {
+    const res = await this.request<{ policies: OIDCTrustPolicy[] }>(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/oidc-policies`,
+    );
+    return res.policies;
+  }
+
+  createOIDCPolicy(
+    slug: string,
+    projectSlug: string,
+    input: {
+      name: string;
+      issuer?: string;
+      audience?: string;
+      repository: string;
+      refPattern?: string;
+      environment?: string;
+      scope?: TokenScope;
+      pathPrefixes?: string[];
+      maxTtlSeconds?: number;
+    },
+  ): Promise<OIDCTrustPolicy> {
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/oidc-policies`,
+      { method: "POST", body: input },
+    );
+  }
+
+  deleteOIDCPolicy(
+    slug: string,
+    projectSlug: string,
+    policyId: string,
+  ): Promise<void> {
+    return this.request(
+      `/orgs/${encodeURIComponent(slug)}/projects/${encodeURIComponent(projectSlug)}/oidc-policies/${policyId}`,
+      { method: "DELETE" },
+    );
   }
 
   async listServiceTokens(
@@ -619,6 +870,10 @@ export class OrgClient extends HttpClient {
       { method: "POST" },
     );
   }
+
+  getAdminMetrics(): Promise<ResourceMetrics> {
+    return this.request("/admin/metrics");
+  }
 }
 
 export function errorMessage(err: unknown): string {
@@ -637,17 +892,20 @@ export function createClients(opts: {
   orgUrl: string;
   tokens?: TokensAdapter;
   fetchImpl?: typeof fetch;
+  credentials?: RequestCredentials;
 }): Clients {
   const tokens = opts.tokens ?? localStorageTokens();
   const personal = new PersonalClient({
     baseUrl: opts.personalUrl,
     tokens,
     fetchImpl: opts.fetchImpl,
+    credentials: opts.credentials,
   });
   const org = new OrgClient({
     baseUrl: opts.orgUrl,
     tokens,
     fetchImpl: opts.fetchImpl,
+    credentials: opts.credentials,
   });
   org.setRefreshHandler(() => personal.refreshSession());
   return { personal, org };

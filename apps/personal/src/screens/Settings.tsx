@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import {
+  Badge,
   Banner,
   Button,
+  CopyButton,
   Dialog,
   Field,
   Icon,
@@ -10,12 +12,21 @@ import {
   Tabs,
   useToast,
 } from "@lockkeep/ui";
-import { errorMessage } from "@lockkeep/core";
+import {
+  decryptEncryptedVault,
+  errorMessage,
+  exportEncryptedVault,
+  exportVaultJSON,
+  parseImportCSV,
+  parseImportJSON,
+  type EncryptedVaultExport,
+  type MFASetupResult,
+} from "@lockkeep/core";
 import { api } from "../api";
 import { useSession } from "../session";
 import { useVault } from "../vault";
 
-type Tab = "profile" | "security" | "extension";
+type Tab = "profile" | "security" | "portability" | "extension";
 
 export function SettingsDialog({
   open,
@@ -24,18 +35,41 @@ export function SettingsDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const { account, profile, updateProfile, logout } = useSession();
-  const { lock } = useVault();
+  const { account, profile, updateProfile, refreshMe, logout } = useSession();
+  const { items, locked, lock, rotateMasterPassword, importItems } = useVault();
   const toast = useToast();
   const [tab, setTab] = useState<Tab>("profile");
   const [displayName, setDisplayName] = useState(profile?.displayName ?? "");
   const [savingProfile, setSavingProfile] = useState(false);
 
+  // Account password
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  // Account 2FA
+  const [mfaSetup, setMfaSetup] = useState<MFASetupResult | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [mfaPassword, setMfaPassword] = useState("");
+  const [mfaDisableCode, setMfaDisableCode] = useState("");
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaError, setMfaError] = useState<string | null>(null);
+
+  // Master password rotation
+  const [curMaster, setCurMaster] = useState("");
+  const [newMaster, setNewMaster] = useState("");
+  const [confirmMaster, setConfirmMaster] = useState("");
+  const [rotatingMaster, setRotatingMaster] = useState(false);
+  const [masterError, setMasterError] = useState<string | null>(null);
+
+  // Portability
+  const [exportPass, setExportPass] = useState("");
+  const [importPass, setImportPass] = useState("");
+  const [portBusy, setPortBusy] = useState(false);
+  const [portError, setPortError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -44,6 +78,17 @@ export function SettingsDialog({
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      setMfaSetup(null);
+      setMfaCode("");
+      setRecoveryCodes(null);
+      setMfaPassword("");
+      setMfaDisableCode("");
+      setMfaError(null);
+      setCurMaster("");
+      setNewMaster("");
+      setConfirmMaster("");
+      setMasterError(null);
+      setPortError(null);
     }
   }, [open, profile?.displayName]);
 
@@ -79,10 +124,7 @@ export function SettingsDialog({
     }
     setSavingPassword(true);
     try {
-      await api.changePassword({
-        currentPassword,
-        newPassword,
-      });
+      await api.changePassword({ currentPassword, newPassword });
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -98,12 +140,166 @@ export function SettingsDialog({
     }
   };
 
+  const startMfaSetup = async () => {
+    setMfaError(null);
+    setMfaBusy(true);
+    try {
+      setMfaSetup(await api.setupMfa());
+    } catch (err) {
+      setMfaError(errorMessage(err));
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const confirmMfaEnable = async () => {
+    setMfaError(null);
+    setMfaBusy(true);
+    try {
+      const res = await api.enableMfa(mfaCode.trim());
+      setRecoveryCodes(res.recoveryCodes);
+      setMfaSetup(null);
+      setMfaCode("");
+      await refreshMe();
+      toast.push({
+        title: "Two-factor authentication enabled",
+        description: "Save your recovery codes in a safe place.",
+        variant: "success",
+      });
+    } catch (err) {
+      setMfaError(errorMessage(err));
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const disableMfa = async () => {
+    setMfaError(null);
+    setMfaBusy(true);
+    try {
+      await api.disableMfa({
+        password: mfaPassword,
+        code: mfaDisableCode.trim(),
+      });
+      setMfaPassword("");
+      setMfaDisableCode("");
+      setRecoveryCodes(null);
+      await refreshMe();
+      toast.push({ title: "2FA disabled", variant: "success" });
+    } catch (err) {
+      setMfaError(errorMessage(err));
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const rotateMaster = async () => {
+    setMasterError(null);
+    if (newMaster.length < 12) {
+      setMasterError("New master password must be at least 12 characters.");
+      return;
+    }
+    if (newMaster !== confirmMaster) {
+      setMasterError("Master passwords do not match.");
+      return;
+    }
+    setRotatingMaster(true);
+    try {
+      await rotateMasterPassword(curMaster, newMaster);
+      setCurMaster("");
+      setNewMaster("");
+      setConfirmMaster("");
+      toast.push({
+        title: "Master password updated",
+        description: "All vault items were re-encrypted on your device.",
+        variant: "success",
+      });
+    } catch (err) {
+      setMasterError(errorMessage(err));
+    } finally {
+      setRotatingMaster(false);
+    }
+  };
+
+  const downloadFile = (filename: string, content: string, mime = "application/json") => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleEncryptedExport = async () => {
+    setPortError(null);
+    setPortBusy(true);
+    try {
+      const bundle = await exportEncryptedVault(items, exportPass);
+      downloadFile(
+        `lockkeep-vault-encrypted-${new Date().toISOString().slice(0, 10)}.json`,
+        JSON.stringify(bundle, null, 2),
+      );
+      setExportPass("");
+      toast.push({ title: "Encrypted vault exported", variant: "success" });
+    } catch (err) {
+      setPortError(errorMessage(err));
+    } finally {
+      setPortBusy(false);
+    }
+  };
+
+  const handlePlaintextExport = () => {
+    const bundle = exportVaultJSON(items);
+    downloadFile(
+      `lockkeep-vault-${new Date().toISOString().slice(0, 10)}.json`,
+      JSON.stringify(bundle, null, 2),
+    );
+    toast.push({ title: "Vault JSON exported", variant: "success" });
+  };
+
+  const handleImportFile = async (file: File) => {
+    setPortError(null);
+    setPortBusy(true);
+    try {
+      const text = await file.text();
+      let entries;
+      if (file.name.toLowerCase().endsWith(".csv")) {
+        entries = parseImportCSV(text);
+      } else {
+        const parsed = JSON.parse(text) as Partial<EncryptedVaultExport>;
+        if (parsed.format === "lockkeep-vault-encrypted") {
+          if (!importPass) {
+            throw new Error("Enter the export passphrase to decrypt this file.");
+          }
+          entries = await decryptEncryptedVault(
+            parsed as EncryptedVaultExport,
+            importPass,
+          );
+        } else {
+          entries = parseImportJSON(text);
+        }
+      }
+      const count = await importItems(entries);
+      setImportPass("");
+      toast.push({
+        title: `Imported ${count} item${count === 1 ? "" : "s"}`,
+        variant: "success",
+      });
+    } catch (err) {
+      setPortError(errorMessage(err));
+    } finally {
+      setPortBusy(false);
+    }
+  };
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
+      wide
       title="Settings"
-      description="Account, security and browser extension."
+      description="Account, security, vault portability, and browser extension."
       footer={
         <Button variant="ghost" onClick={onClose}>
           Done
@@ -116,6 +312,7 @@ export function SettingsDialog({
         tabs={[
           { id: "profile", label: "Profile" },
           { id: "security", label: "Security" },
+          { id: "portability", label: "Import / Export" },
           { id: "extension", label: "Extension" },
         ]}
       />
@@ -146,6 +343,161 @@ export function SettingsDialog({
 
       {tab === "security" && (
         <div className="stack-lg">
+          <div className="stack">
+            <div className="row">
+              <div className="title-md grow">Two-factor authentication (2FA)</div>
+              <Badge tone={account?.totpEnabled ? "success" : "neutral"}>
+                {account?.totpEnabled ? "Enabled" : "Disabled"}
+              </Badge>
+            </div>
+            {mfaError && (
+              <Banner tone="danger" icon="alert">
+                {mfaError}
+              </Banner>
+            )}
+            {recoveryCodes && (
+              <Banner tone="accent" icon="shieldCheck">
+                <div className="stack">
+                  <strong>Save these recovery codes now</strong>
+                  <div className="small">
+                    Each code can be used once if you lose your authenticator app.
+                  </div>
+                  <div className="mono small" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                    {recoveryCodes.map((c) => (
+                      <span key={c}>{c}</span>
+                    ))}
+                  </div>
+                  <div>
+                    <CopyButton value={recoveryCodes.join("\n")} label="Copy all" />
+                  </div>
+                </div>
+              </Banner>
+            )}
+            {!account?.totpEnabled ? (
+              mfaSetup ? (
+                <div className="stack">
+                  <div className="small muted">
+                    Add this secret to your authenticator app, then enter the 6-digit code.
+                  </div>
+                  <Field label="TOTP Secret">
+                    <div className="row">
+                      <Input className="mono grow" value={mfaSetup.secret} readOnly />
+                      <CopyButton value={mfaSetup.secret} />
+                    </div>
+                  </Field>
+                  <Field label="Provisioning URI">
+                    <div className="row">
+                      <Input className="mono grow" value={mfaSetup.provisioningUri} readOnly />
+                      <CopyButton value={mfaSetup.provisioningUri} />
+                    </div>
+                  </Field>
+                  <Field label="6-digit verification code">
+                    <Input
+                      className="mono"
+                      placeholder="123456"
+                      value={mfaCode}
+                      onChange={(e) => setMfaCode(e.target.value)}
+                    />
+                  </Field>
+                  <div className="row">
+                    <Button
+                      variant="primary"
+                      loading={mfaBusy}
+                      disabled={!mfaCode.trim()}
+                      onClick={confirmMfaEnable}
+                    >
+                      Verify & enable 2FA
+                    </Button>
+                    <Button variant="ghost" onClick={() => setMfaSetup(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <Button variant="primary" loading={mfaBusy} onClick={startMfaSetup}>
+                    Set up 2FA
+                  </Button>
+                </div>
+              )
+            ) : (
+              <div className="stack">
+                <div className="row wrap">
+                  <Field label="Account password">
+                    <PasswordInput
+                      value={mfaPassword}
+                      onChange={(e) => setMfaPassword(e.target.value)}
+                    />
+                  </Field>
+                  <Field label="Current 2FA code">
+                    <Input
+                      className="mono"
+                      placeholder="123456"
+                      value={mfaDisableCode}
+                      onChange={(e) => setMfaDisableCode(e.target.value)}
+                    />
+                  </Field>
+                </div>
+                <div>
+                  <Button
+                    variant="danger"
+                    loading={mfaBusy}
+                    disabled={!mfaPassword || !mfaDisableCode.trim()}
+                    onClick={disableMfa}
+                  >
+                    Disable 2FA
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <hr className="divider" />
+
+          <div className="stack">
+            <div className="title-md">Rotate master password</div>
+            {masterError && (
+              <Banner tone="danger" icon="alert">
+                {masterError}
+              </Banner>
+            )}
+            <div className="small muted">
+              Re-encrypts every item in your vault on this device with a new master password.
+            </div>
+            <Field label="Current master password">
+              <PasswordInput
+                value={curMaster}
+                onChange={(e) => setCurMaster(e.target.value)}
+              />
+            </Field>
+            <div className="row wrap">
+              <Field label="New master password">
+                <PasswordInput
+                  value={newMaster}
+                  onChange={(e) => setNewMaster(e.target.value)}
+                />
+              </Field>
+              <Field label="Confirm new master password">
+                <PasswordInput
+                  value={confirmMaster}
+                  onChange={(e) => setConfirmMaster(e.target.value)}
+                />
+              </Field>
+            </div>
+            <div>
+              <Button
+                variant="primary"
+                loading={rotatingMaster}
+                disabled={locked || !curMaster || !newMaster}
+                onClick={rotateMaster}
+              >
+                Rotate master password
+              </Button>
+            </div>
+          </div>
+
+          <hr className="divider" />
+
           <div className="stack">
             <div className="title-md">Change account password</div>
             {passwordError && (
@@ -207,6 +559,80 @@ export function SettingsDialog({
             </div>
             <div className="small subtle">
               The vault locks automatically after 15 minutes of inactivity.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === "portability" && (
+        <div className="stack-lg">
+          {locked && (
+            <Banner tone="accent" icon="lock">
+              Unlock your vault to export or import items.
+            </Banner>
+          )}
+          {portError && (
+            <Banner tone="danger" icon="alert">
+              {portError}
+            </Banner>
+          )}
+          <div className="stack">
+            <div className="title-md">Export vault</div>
+            <Field
+              label="Encrypted export passphrase"
+              hint="At least 8 characters. Recommended for backups."
+            >
+              <PasswordInput
+                value={exportPass}
+                onChange={(e) => setExportPass(e.target.value)}
+                placeholder="Passphrase for encrypted backup"
+              />
+            </Field>
+            <div className="row wrap">
+              <Button
+                variant="primary"
+                loading={portBusy}
+                disabled={locked || exportPass.length < 8}
+                onClick={handleEncryptedExport}
+              >
+                Export encrypted JSON
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={locked}
+                onClick={handlePlaintextExport}
+              >
+                Export plaintext JSON
+              </Button>
+            </div>
+          </div>
+
+          <hr className="divider" />
+
+          <div className="stack">
+            <div className="title-md">Import items</div>
+            <div className="small muted">
+              Supports LockKeep encrypted backups, LockKeep JSON, and standard CSV
+              exports (Chrome, Bitwarden).
+            </div>
+            <Field label="Passphrase (only for encrypted LockKeep exports)">
+              <PasswordInput
+                value={importPass}
+                onChange={(e) => setImportPass(e.target.value)}
+                placeholder="Optional passphrase"
+              />
+            </Field>
+            <div>
+              <input
+                type="file"
+                accept=".json,.csv"
+                disabled={locked || portBusy}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleImportFile(file);
+                  e.target.value = "";
+                }}
+              />
             </div>
           </div>
         </div>

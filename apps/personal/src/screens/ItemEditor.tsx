@@ -60,16 +60,18 @@ function SecretInput({
 export function ItemEditorDialog({
   open,
   editing,
+  defaultType = "login",
   onClose,
 }: {
   open: boolean;
   editing: DecryptedItem | null;
+  defaultType?: VaultItemType;
   onClose: () => void;
 }) {
   const vault = useVault();
-  const [type, setType] = useState<VaultItemType>("login");
+  const [type, setType] = useState<VaultItemType>(defaultType);
   const [name, setName] = useState("");
-  const [fields, setFields] = useState<ItemFields>(emptyFields("login"));
+  const [fields, setFields] = useState<ItemFields>(emptyFields(defaultType));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -81,11 +83,11 @@ export function ItemEditorDialog({
       setName(editing.name);
       setFields(editing.fields);
     } else {
-      setType("login");
+      setType(defaultType);
       setName("");
-      setFields(emptyFields("login"));
+      setFields(emptyFields(defaultType));
     }
-  }, [open, editing]);
+  }, [open, editing, defaultType]);
 
   const set = (patch: Record<string, unknown>) => {
     setFields((prev) => ({ ...prev, ...patch }) as ItemFields);
@@ -154,6 +156,13 @@ export function ItemEditorDialog({
       {error && (
         <Banner tone="danger" icon="alert">
           {error}
+        </Banner>
+      )}
+
+      {editing?.corrupt && (
+        <Banner tone="danger" icon="alert">
+          This item could not be decrypted with your current master key. Saving
+          will overwrite its encrypted payload.
         </Banner>
       )}
 

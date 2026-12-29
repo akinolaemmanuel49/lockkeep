@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -17,7 +18,10 @@ import (
 	"time"
 )
 
-const defaultAPIURL = "http://localhost:8001/api/orgs/v1"
+const (
+	defaultAPIURL = "http://localhost:8001/api/orgs/v1"
+	cliVersion    = "0.2.0"
+)
 
 type exportEntry struct {
 	Path  string `json:"path"`
@@ -52,6 +56,9 @@ func main() {
 	args := os.Args[2:]
 	var err error
 	switch sub {
+	case "version", "--version", "-v":
+		fmt.Printf("lockkeep-ci %s\n", cliVersion)
+		return
 	case "export":
 		err = cmdExport(args)
 	case "github-env":
@@ -83,25 +90,138 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `lockkeep-ci — pull and set LockKeep org env vars & secrets
 
 Usage:
-  lockkeep-ci export [--api-url URL] [--token TOKEN] [--prefix PATH] [--format json|dotenv|shell|github-env]
-  lockkeep-ci github-env [--api-url URL] [--token TOKEN] [--prefix PATH]
-  lockkeep-ci run [--api-url URL] [--token TOKEN] [--prefix PATH] -- <command> [args...]
-  lockkeep-ci set [--api-url URL] [--token TOKEN] --path PATH [--secret K=V]... [--env K=V]... [--merge]
+  lockkeep-ci version
+  lockkeep-ci export [--api-url URL] [--token TOKEN] [--oidc --org ORG --project PROJ] [--prefix PATH] [--format json|dotenv|shell|github-env] [--retry N]
+  lockkeep-ci github-env [--api-url URL] [--token TOKEN] [--oidc --org ORG --project PROJ] [--prefix PATH] [--retry N]
+  lockkeep-ci run [--api-url URL] [--token TOKEN] [--oidc --org ORG --project PROJ] [--prefix PATH] [--retry N] -- <command> [args...]
+  lockkeep-ci set [--api-url URL] [--token TOKEN] --path PATH [--secret K=V]... [--env K=V]... [--env-file FILE] [--merge] [--retry N]
 
 Environment:
   LOCKKEEP_API_URL   Base org API URL (default: http://localhost:8001/api/orgs/v1)
   LOCKKEEP_TOKEN     Project service token (lk_svc_...)`)
 }
 
+type authFlags struct {
+	apiURL    *string
+	token     *string
+	oidc      *bool
+	org       *string
+	project   *string
+	oidcToken *string
+	audience  *string
+	retries   *int
+}
+
+func registerAuthFlags(fs *flag.FlagSet) authFlags {
+	return authFlags{
+		apiURL:    fs.String("api-url", envOr("LOCKKEEP_API_URL", defaultAPIURL), "org API base URL"),
+		token:     fs.String("token", os.Getenv("LOCKKEEP_TOKEN"), "service token"),
+		oidc:      fs.Bool("oidc", false, "exchange GitHub Actions OIDC token for ephemeral CI token"),
+		org:       fs.String("org", os.Getenv("LOCKKEEP_ORG"), "organization slug (for --oidc)"),
+		project:   fs.String("project", os.Getenv("LOCKKEEP_PROJECT"), "project slug (for --oidc)"),
+		oidcToken: fs.String("oidc-token", "", "explicit OIDC JWT (defaults to GitHub ACTIONS_ID_TOKEN_REQUEST_URL)"),
+		audience:  fs.String("oidc-audience", "lockkeep", "OIDC audience when requesting GitHub Actions token"),
+		retries:   fs.Int("retry", 3, "max HTTP retries on transient 429/5xx errors"),
+	}
+}
+
+func resolveToken(a authFlags) (string, error) {
+	if t := strings.TrimSpace(*a.token); t != "" {
+		return t, nil
+	}
+	if !*a.oidc {
+		return "", fmt.Errorf("LOCKKEEP_TOKEN or --token is required (or pass --oidc --org ... --project ...)")
+	}
+	orgSlug := strings.TrimSpace(*a.org)
+	projSlug := strings.TrimSpace(*a.project)
+	if orgSlug == "" || projSlug == "" {
+		return "", fmt.Errorf("--org and --project are required with --oidc")
+	}
+	rawOIDC := strings.TrimSpace(*a.oidcToken)
+	if rawOIDC == "" {
+		var err error
+		rawOIDC, err = fetchGitHubOIDCToken(*a.audience)
+		if err != nil {
+			return "", err
+		}
+	}
+	payload, err := json.Marshal(map[string]string{
+		"org":     orgSlug,
+		"project": projSlug,
+		"token":   rawOIDC,
+	})
+	if err != nil {
+		return "", err
+	}
+	endpoint := strings.TrimRight(*a.apiURL, "/") + "/ci/oidc/exchange"
+	body, err := doHTTPWithRetry(http.MethodPost, endpoint, "", payload, *a.retries)
+	if err != nil {
+		return "", fmt.Errorf("oidc exchange: %w", err)
+	}
+	var out struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil || out.Token == "" {
+		return "", fmt.Errorf("invalid OIDC exchange response")
+	}
+	return out.Token, nil
+}
+
+func fetchGitHubOIDCToken(audience string) (string, error) {
+	reqURL := strings.TrimSpace(os.Getenv("ACTIONS_ID_TOKEN_REQUEST_URL"))
+	reqToken := strings.TrimSpace(os.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN"))
+	if reqURL == "" || reqToken == "" {
+		return "", fmt.Errorf("ACTIONS_ID_TOKEN_REQUEST_URL/TOKEN not set; pass --oidc-token or enable id-token: write")
+	}
+	u, err := url.Parse(reqURL)
+	if err != nil {
+		return "", err
+	}
+	q := u.Query()
+	if audience != "" {
+		q.Set("audience", audience)
+	}
+	u.RawQuery = q.Encode()
+
+	req, err := http.NewRequest(http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+reqToken)
+	req.Header.Set("Accept", "application/json")
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("github oidc HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var out struct {
+		Value string `json:"value"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil || out.Value == "" {
+		return "", fmt.Errorf("invalid github oidc response")
+	}
+	return out.Value, nil
+}
+
 func cmdExport(args []string) error {
 	fs := flag.NewFlagSet("export", flag.ExitOnError)
-	apiURL := fs.String("api-url", envOr("LOCKKEEP_API_URL", defaultAPIURL), "org API base URL")
-	token := fs.String("token", os.Getenv("LOCKKEEP_TOKEN"), "service token")
+	af := registerAuthFlags(fs)
 	prefix := fs.String("prefix", "", "path prefix filter")
 	format := fs.String("format", "dotenv", "output format (json, dotenv, shell, github-env)")
 	_ = fs.Parse(args)
 
-	raw, err := fetchSecretsRaw(*apiURL, *token, *prefix, *format)
+	tok, err := resolveToken(af)
+	if err != nil {
+		return err
+	}
+	raw, err := fetchSecretsRaw(*af.apiURL, tok, *prefix, *format, *af.retries)
 	if err != nil {
 		return err
 	}
@@ -111,12 +231,15 @@ func cmdExport(args []string) error {
 
 func cmdGitHubEnv(args []string) error {
 	fs := flag.NewFlagSet("github-env", flag.ExitOnError)
-	apiURL := fs.String("api-url", envOr("LOCKKEEP_API_URL", defaultAPIURL), "org API base URL")
-	token := fs.String("token", os.Getenv("LOCKKEEP_TOKEN"), "service token")
+	af := registerAuthFlags(fs)
 	prefix := fs.String("prefix", "", "path prefix filter")
 	_ = fs.Parse(args)
 
-	res, err := fetchSecretsJSON(*apiURL, *token, *prefix)
+	tok, err := resolveToken(af)
+	if err != nil {
+		return err
+	}
+	res, err := fetchSecretsJSON(*af.apiURL, tok, *prefix, *af.retries)
 	if err != nil {
 		return err
 	}
@@ -149,8 +272,7 @@ func cmdGitHubEnv(args []string) error {
 
 func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
-	apiURL := fs.String("api-url", envOr("LOCKKEEP_API_URL", defaultAPIURL), "org API base URL")
-	token := fs.String("token", os.Getenv("LOCKKEEP_TOKEN"), "service token")
+	af := registerAuthFlags(fs)
 	prefix := fs.String("prefix", "", "path prefix filter")
 	_ = fs.Parse(args)
 
@@ -159,7 +281,11 @@ func cmdRun(args []string) error {
 		return fmt.Errorf("missing command after --")
 	}
 
-	res, err := fetchSecretsJSON(*apiURL, *token, *prefix)
+	tok, err := resolveToken(af)
+	if err != nil {
+		return err
+	}
+	res, err := fetchSecretsJSON(*af.apiURL, tok, *prefix, *af.retries)
 	if err != nil {
 		return err
 	}
@@ -188,10 +314,11 @@ func cmdRun(args []string) error {
 
 func cmdSet(args []string) error {
 	fs := flag.NewFlagSet("set", flag.ExitOnError)
-	apiURL := fs.String("api-url", envOr("LOCKKEEP_API_URL", defaultAPIURL), "org API base URL")
-	token := fs.String("token", os.Getenv("LOCKKEEP_TOKEN"), "service token")
+	af := registerAuthFlags(fs)
 	path := fs.String("path", "", "target secret path")
 	merge := fs.Bool("merge", false, "merge keys into existing path version")
+	envFile := fs.String("env-file", "", "read KEY=VALUE pairs from a .env file")
+	envFileKind := fs.String("env-file-kind", "secret", "default kind for --env-file entries (secret or env)")
 	var secrets, envs stringList
 	fs.Var(&secrets, "secret", "secret key=value pair (repeatable)")
 	fs.Var(&envs, "env", "plain env key=value pair (repeatable)")
@@ -200,12 +327,27 @@ func cmdSet(args []string) error {
 	if strings.TrimSpace(*path) == "" {
 		return fmt.Errorf("--path is required")
 	}
-	if strings.TrimSpace(*token) == "" {
-		return fmt.Errorf("LOCKKEEP_TOKEN or --token is required")
+	tok, err := resolveToken(af)
+	if err != nil {
+		return err
 	}
 
 	data := make(map[string]any)
 	keyTypes := make(map[string]string)
+	if strings.TrimSpace(*envFile) != "" {
+		kind := "secret"
+		if strings.ToLower(strings.TrimSpace(*envFileKind)) == "env" {
+			kind = "env"
+		}
+		parsed, err := parseDotenvFile(*envFile)
+		if err != nil {
+			return err
+		}
+		for k, v := range parsed {
+			data[k] = v
+			keyTypes[k] = kind
+		}
+	}
 	for _, kv := range envs {
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok || strings.TrimSpace(k) == "" {
@@ -225,7 +367,7 @@ func cmdSet(args []string) error {
 		keyTypes[k] = "secret"
 	}
 	if len(data) == 0 {
-		return fmt.Errorf("at least one --secret or --env pair is required")
+		return fmt.Errorf("at least one --secret, --env, or --env-file entry is required")
 	}
 
 	payload, err := json.Marshal(map[string]any{
@@ -238,35 +380,48 @@ func cmdSet(args []string) error {
 		return err
 	}
 
-	endpoint := strings.TrimRight(*apiURL, "/") + "/ci/secrets"
-	req, err := http.NewRequest(http.MethodPut, endpoint, bytes.NewReader(payload))
+	endpoint := strings.TrimRight(*af.apiURL, "/") + "/ci/secrets"
+	body, err := doHTTPWithRetry(http.MethodPut, endpoint, tok, payload, *af.retries)
 	if err != nil {
 		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(*token))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	fmt.Println(string(body))
 	return nil
 }
 
-func fetchSecretsJSON(apiURL, token, prefix string) (*exportResponse, error) {
-	raw, err := fetchSecretsRaw(apiURL, token, prefix, "json")
+func parseDotenvFile(path string) (map[string]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	out := make(map[string]string)
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+			v = v[1 : len(v)-1]
+		}
+		if k != "" {
+			out[k] = v
+		}
+	}
+	return out, scanner.Err()
+}
+
+func fetchSecretsJSON(apiURL, token, prefix string, retries int) (*exportResponse, error) {
+	raw, err := fetchSecretsRaw(apiURL, token, prefix, "json", retries)
 	if err != nil {
 		return nil, err
 	}
@@ -277,10 +432,7 @@ func fetchSecretsJSON(apiURL, token, prefix string) (*exportResponse, error) {
 	return &res, nil
 }
 
-func fetchSecretsRaw(apiURL, token, prefix, format string) ([]byte, error) {
-	if strings.TrimSpace(token) == "" {
-		return nil, fmt.Errorf("LOCKKEEP_TOKEN or --token is required")
-	}
+func fetchSecretsRaw(apiURL, token, prefix, format string, retries int) ([]byte, error) {
 	u, err := url.Parse(strings.TrimRight(apiURL, "/") + "/ci/secrets")
 	if err != nil {
 		return nil, err
@@ -293,28 +445,54 @@ func fetchSecretsRaw(apiURL, token, prefix, format string) ([]byte, error) {
 		q.Set("format", format)
 	}
 	u.RawQuery = q.Encode()
+	return doHTTPWithRetry(http.MethodGet, u.String(), token, nil, retries)
+}
 
-	req, err := http.NewRequest(http.MethodGet, u.String(), nil)
-	if err != nil {
-		return nil, err
+func doHTTPWithRetry(method, endpoint, bearer string, payload []byte, retries int) ([]byte, error) {
+	if retries < 0 {
+		retries = 0
 	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(token))
-
 	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
+	var lastErr error
+	for attempt := 0; attempt <= retries; attempt++ {
+		var bodyReader io.Reader
+		if payload != nil {
+			bodyReader = bytes.NewReader(payload)
+		}
+		req, err := http.NewRequest(method, endpoint, bodyReader)
+		if err != nil {
+			return nil, err
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(bearer))
+		}
+		if payload != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		req.Header.Set("Accept", "application/json")
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return nil, err
+		resp, err := client.Do(req)
+		if err != nil {
+			lastErr = err
+		} else {
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+			resp.Body.Close()
+			if readErr != nil {
+				lastErr = readErr
+			} else if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				return body, nil
+			} else {
+				lastErr = fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+				if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
+					return nil, lastErr
+				}
+			}
+		}
+		if attempt < retries {
+			time.Sleep(time.Duration(250*(1<<attempt)) * time.Millisecond)
+		}
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-	return body, nil
+	return nil, lastErr
 }
 
 func writeGitHubEnvEntry(buf *strings.Builder, key, value string) {

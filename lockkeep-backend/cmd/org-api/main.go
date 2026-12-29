@@ -7,6 +7,7 @@ import (
 	"context"
 	"log"
 
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/admin"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/auth"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/config"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/httpapi"
@@ -23,8 +24,11 @@ func main() {
 		log.Println("No .env file found")
 	}
 	cfg := config.Load()
-	ctx := context.Background()
+	if err := cfg.Validate(true); err != nil {
+		log.Fatal(err)
+	}
 
+	ctx := context.Background()
 	db, err := mongo.Connect(ctx, cfg.MongoURI, "lockkeep")
 	if err != nil {
 		log.Fatal(err)
@@ -37,31 +41,43 @@ func main() {
 	}
 
 	jwtManager := auth.NewManager(cfg.JWTSecret, cfg.JWTRefreshSecret, cfg.JWTExpiry, cfg.RefreshExpiry)
-	sealer, err := seal.New([]byte(cfg.KeyWrappingKey))
+	sealer, err := seal.NewRing(cfg.KeyRing, cfg.CurrentKeyVersion)
 	if err != nil {
 		log.Fatalf("initialise sealer: %v", err)
 	}
-	if cfg.KeyWrappingKey == "" {
+	if len(cfg.KeyRing) == 0 {
 		log.Println("WARNING: LOCKKEEP_KEK is not set; organization secrets will be unreadable after restart")
 	}
 
-	handler := org.NewHandler(org.NewService(st, sealer))
+	orgSvc := org.NewService(st, sealer).WithOIDC(cfg.JWTSecret, cfg.OIDCJWKSURL)
+	handler := org.NewHandler(orgSvc)
 
-	r := server.New(cfg.AllowedOrigins)
+	r, metrics := server.NewWithMetrics(cfg.AllowedOrigins, st.Ping)
+	ciRateLimit := httpapi.RateLimit(120, 40)
 
 	v1 := r.Group("/api/orgs/v1")
 	v1.Use(httpapi.Auth(jwtManager))
 	{
+		v1.GET("/invites/pending", handler.ListPendingInvites)
+		v1.POST("/invites/:token/accept", handler.AcceptInvite)
+		v1.POST("/invites/:token/decline", handler.DeclineInvite)
+
 		v1.GET("/orgs", handler.ListOrgs)
 		v1.POST("/orgs", handler.CreateOrg)
 		v1.GET("/orgs/:orgSlug", handler.GetOrg)
 		v1.PATCH("/orgs/:orgSlug", handler.UpdateOrg)
 		v1.DELETE("/orgs/:orgSlug", handler.DeleteOrg)
+		v1.POST("/orgs/:orgSlug/transfer-ownership", handler.TransferOwnership)
+		v1.POST("/orgs/:orgSlug/rewrap", handler.RewrapOrgSecrets)
 
 		v1.GET("/orgs/:orgSlug/members", handler.ListMembers)
 		v1.POST("/orgs/:orgSlug/members", handler.AddMember)
 		v1.PATCH("/orgs/:orgSlug/members/:profileID", handler.UpdateMember)
 		v1.DELETE("/orgs/:orgSlug/members/:profileID", handler.RemoveMember)
+
+		v1.GET("/orgs/:orgSlug/invites", handler.ListInvites)
+		v1.POST("/orgs/:orgSlug/invites", handler.CreateInvite)
+		v1.DELETE("/orgs/:orgSlug/invites/:inviteID", handler.RevokeInvite)
 
 		v1.GET("/orgs/:orgSlug/projects", handler.ListProjects)
 		v1.POST("/orgs/:orgSlug/projects", handler.CreateProject)
@@ -75,6 +91,9 @@ func main() {
 		v1.PUT("/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID", handler.UpdateSecret)
 		v1.DELETE("/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID", handler.DeleteSecret)
 		v1.GET("/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/versions", handler.ListVersions)
+		v1.POST("/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/rollback", handler.RollbackSecret)
+		v1.POST("/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/versions/:version/destroy", handler.DestroySecretVersion)
+		v1.GET("/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/diff", handler.DiffSecretVersions)
 
 		v1.GET("/orgs/:orgSlug/projects/:projectSlug/tokens", handler.ListServiceTokens)
 		v1.POST("/orgs/:orgSlug/projects/:projectSlug/tokens", handler.CreateServiceToken)
@@ -86,17 +105,26 @@ func main() {
 		v1.DELETE("/orgs/:orgSlug/projects/:projectSlug/sync-targets/:targetID", handler.DeleteSyncTarget)
 		v1.POST("/orgs/:orgSlug/projects/:projectSlug/sync-targets/:targetID/sync", handler.RunSyncTarget)
 
+		v1.GET("/orgs/:orgSlug/projects/:projectSlug/oidc-policies", handler.ListOIDCPolicies)
+		v1.POST("/orgs/:orgSlug/projects/:projectSlug/oidc-policies", handler.CreateOIDCPolicy)
+		v1.DELETE("/orgs/:orgSlug/projects/:projectSlug/oidc-policies/:policyID", handler.DeleteOIDCPolicy)
+
 		v1.GET("/orgs/:orgSlug/audit", handler.ListAudit)
+
+		adminGroup := v1.Group("/admin")
+		adminGroup.Use(httpapi.RequireAdmin(cfg.AdminEmails))
+		{
+			adminGroup.GET("/metrics", admin.MetricsHandler("org-api", metrics, st.StorageStats))
+		}
 	}
 
 	ci := r.Group("/api/orgs/v1/ci")
+	ci.Use(ciRateLimit)
 	{
+		ci.POST("/oidc/exchange", handler.ExchangeOIDC)
 		ci.GET("/secrets", handler.CIExportSecrets)
 		ci.PUT("/secrets", handler.CISetSecret)
 	}
 
-	log.Printf("org-api listening on :%s", cfg.Port)
-	if err := r.Run(":" + cfg.Port); err != nil {
-		log.Fatal(err)
-	}
+	server.ListenAndServeGraceful(ctx, "org-api", cfg.Port, r, orgSvc.Wait)
 }

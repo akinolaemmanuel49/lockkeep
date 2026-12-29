@@ -1,41 +1,50 @@
+html {
+  scrollbar-gutter: auto;
+}
+
 html,
 body {
   width: 380px;
-  min-height: 220px;
+  height: 560px;
   margin: 0;
-}
-
-body {
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 #root {
-  min-height: 100%;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
 }
 
 .popup-shell {
   display: flex;
   flex-direction: column;
-  min-height: 220px;
-  max-height: 560px;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
 }
 
 .popup-head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: 6px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
 
 .popup-body {
-  padding: 14px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px;
   overflow-y: auto;
-  flex: 1;
+  scrollbar-width: thin;
 }
 
 .popup-foot {
+  flex: 0 0 auto;
   border-top: 1px solid var(--border);
   padding: 8px 12px;
   display: flex;
@@ -44,12 +53,70 @@ body {
   background: var(--surface-2);
 }
 
+/* Keep popup controls compact instead of inheriting mobile-first 40px/16px touch sizing */
+.popup-shell .btn {
+  height: 32px;
+  font-size: 12.5px;
+}
+.popup-shell .btn-sm {
+  height: 28px;
+}
+.popup-shell .btn-lg {
+  height: 38px;
+}
+.popup-shell .btn-icon {
+  width: 30px;
+  height: 30px;
+}
+.popup-shell .input,
+.popup-shell .select {
+  height: 34px;
+  font-size: 13px;
+}
+.popup-shell .textarea {
+  font-size: 13px;
+}
+
+.popup-cats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.popup-cat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.popup-cat:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.popup-cat[data-active="true"] {
+  background: var(--accent-weak);
+  color: var(--accent);
+  border-color: transparent;
+  font-weight: 600;
+}
+
 .popup-item {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
-  padding: 8px 9px;
+  padding: 7px 8px;
   border: 0;
   border-radius: var(--radius-sm, 8px);
   background: transparent;
@@ -80,4 +147,35 @@ body {
   border-radius: var(--radius);
   padding: 9px 10px;
   margin-bottom: 10px;
+}
+
+.popup-codebox {
+  padding: 10px;
+  border-radius: var(--radius-sm, 8px);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  word-break: break-all;
+}
+
+.popup-health-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 8px);
+  background: var(--surface);
+}
+
+:root[data-density="compact"] .popup-head {
+  padding: 8px 10px;
+}
+:root[data-density="compact"] .popup-body {
+  padding: 10px;
+}
+:root[data-density="compact"] .popup-item {
+  padding: 5px 7px;
+}
+:root[data-density="compact"] .popup-foot {
+  padding: 6px 10px;
 }

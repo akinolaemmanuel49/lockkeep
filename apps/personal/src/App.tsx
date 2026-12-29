@@ -7,6 +7,7 @@ import {
   UnlockScreen,
 } from "./screens/AuthScreens";
 import { VaultScreen } from "./screens/VaultScreen";
+import { PERSONAL_API_URL } from "./api";
 
 function Root() {
   const { status, me } = useSession();
@@ -36,7 +37,7 @@ function Root() {
 
 export function App() {
   return (
-    <ThemeProvider product="personal">
+    <ThemeProvider product="personal" uiSettingsUrl={`${PERSONAL_API_URL}/ui-settings`}>
       <ToastProvider>
         <SessionProvider>
           <VaultProvider>

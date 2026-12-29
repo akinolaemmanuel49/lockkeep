@@ -22,7 +22,8 @@ read the current version.
 ├── apps/
 │   ├── personal/            React web app for the personal vault
 │   ├── personal-extension/  WXT + React MV3 browser extension
-│   └── org/                 React web app for organizations
+│   ├── org/                 React web app for organizations
+│   └── admin/               React web app for privacy-preserving metrics & UI defaults
 ├── ci/
 │   └── github-action/       Composite GitHub Action to pull CI secrets
 ├── docs/
@@ -166,6 +167,7 @@ Both processes read the same `.env`. Run them in separate terminals, or set
 ```bash
 npm run dev:personal    # http://localhost:5173
 npm run dev:org         # http://localhost:5174
+npm run dev:admin       # http://localhost:5175
 npm run dev:extension   # WXT dev build for the browser extension
 ```
 
@@ -180,12 +182,18 @@ The apps default to `http://localhost:8000/api/personal/v1` and
 
 | Variable | Service | Purpose |
 |---|---|---|
+| `APP_ENV` | both | `development` (default) or `production` (enforces non-default JWT secrets & KEK) |
 | `PORT` | both | Listen port (default `8000`) |
 | `MONGODB_URI` | both | MongoDB connection string |
 | `ALLOWED_ORIGINS` | both | Comma-separated CORS allowlist; supports `chrome-extension://*` and `moz-extension://*` prefixes |
 | `JWT_SECRET` | both | Access-token signing key (≥32 characters) |
 | `JWT_REFRESH_SECRET` | both | Refresh-token signing key, independent of `JWT_SECRET` |
-| `LOCKKEEP_KEK` | `org-api` | Server-side key material for organization secret encryption |
+| `TOTP_ENCRYPTION_KEY` | `personal-api` | Optional key for encrypting account 2FA TOTP secrets |
+| `LOCKKEEP_KEK` | `org-api` | Server-side key material for organization secret encryption (v1) |
+| `LOCKKEEP_KEKS` | `org-api` | Optional comma-separated versioned KEK ring (`1:<k1>,2:<k2>`) for rotation |
+| `LOCKKEEP_KEK_VERSION` | `org-api` | Active KEK version to use for new writes |
+| `OIDC_JWKS_URL` | `org-api` | JWKS endpoint for GitHub Actions OIDC verification |
+| `ADMIN_EMAILS` | both | Comma-separated email allowlist for `/admin/*` endpoints |
 
 If `LOCKKEEP_KEK` is empty, `org-api` generates an ephemeral key and logs a
 warning; restarting the service then makes existing shared secrets unreadable.
@@ -200,14 +208,24 @@ Always set it outside local experimentation.
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/auth/register` | Create an account and profile |
-| `POST` | `/auth/login` | Issue a token pair |
-| `POST` | `/auth/refresh` | Rotate the access token |
+| `POST` | `/auth/login` | Issue a token pair (or MFA challenge if 2FA enabled) |
+| `POST` | `/auth/login/mfa` | Complete 2FA login with TOTP or recovery code |
+| `POST` | `/auth/refresh` | Rotate the access & refresh token pair |
+| `POST` | `/auth/logout` | Revoke the active refresh session and clear cookie |
 | `GET` | `/crypto-policy` | Current KDF parameters |
+| `GET` | `/ui-settings` | Public platform UI defaults (corners, theme, density) |
+| `GET` | `/admin/metrics` | Privacy-preserving runtime/HTTP/storage telemetry (`ADMIN_EMAILS` only) |
+| `GET/PUT` | `/admin/ui-settings` | Read or update platform UI defaults (`ADMIN_EMAILS` only) |
 | `GET` | `/me` | Account, profile, and vault summary |
 | `PATCH` | `/me` | Update the display name |
-| `POST` | `/me/password` | Change the account password |
+| `POST` | `/me/password` | Change the account password (revokes active sessions) |
+| `POST` | `/me/mfa/setup` | Generate TOTP 2FA secret & provisioning URI |
+| `POST` | `/me/mfa/enable` | Verify TOTP code, enable 2FA, return 8 recovery codes |
+| `POST` | `/me/mfa/disable` | Disable 2FA (requires password + code) |
+| `POST` | `/me/mfa/recovery-codes` | Regenerate 8 single-use recovery codes |
 | `GET` | `/me/vault/kdf` | Vault KDF parameters |
 | `POST` | `/me/vault/setup` | Store KDF parameters and verifier |
+| `POST` | `/me/vault/rotate` | Rotate master password and re-encrypted items |
 | `POST` | `/me/vault/verify` | Verify the master password |
 | `GET` | `/me/vault/items` | List item metadata |
 | `POST` | `/me/vault/items` | Create an item |
@@ -232,6 +250,19 @@ project-scoped service token (`Authorization: Bearer lk_svc_...`).
 | `GET/POST` | `/orgs/:orgSlug/projects/:projectSlug/secrets` | List or create secret paths |
 | `GET/PUT/DELETE` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID` | Read, update, or delete a secret path |
 | `GET` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/versions` | List version history |
+| `POST` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/rollback` | Roll back to a historical version |
+| `POST` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/versions/:version/destroy` | Permanently destroy a non-current version |
+| `GET` | `/orgs/:orgSlug/projects/:projectSlug/secrets/:pathID/diff` | Diff two secret versions |
+| `GET/POST` | `/orgs/:orgSlug/invites` | List or create shareable organization invites |
+| `DELETE` | `/orgs/:orgSlug/invites/:inviteID` | Revoke an invitation |
+| `GET` | `/invites/pending` | List pending invitations for the caller's email |
+| `POST` | `/invites/:token/accept` | Accept an invitation |
+| `POST` | `/invites/:token/decline` | Decline an invitation |
+| `POST` | `/orgs/:orgSlug/transfer-ownership` | Transfer organization ownership (owner-only) |
+| `POST` | `/orgs/:orgSlug/rewrap` | Re-wrap older KEK versions to active KEK |
+| `GET/POST` | `/orgs/:orgSlug/projects/:projectSlug/oidc-policies` | List or create GitHub OIDC trust policies |
+| `DELETE` | `/orgs/:orgSlug/projects/:projectSlug/oidc-policies/:policyID` | Delete an OIDC trust policy |
+| `POST` | `/ci/oidc/exchange` | Exchange a GitHub OIDC JWT for an ephemeral CI token |
 | `GET/POST` | `/orgs/:orgSlug/projects/:projectSlug/tokens` | List or mint CI service tokens |
 | `DELETE` | `/orgs/:orgSlug/projects/:projectSlug/tokens/:tokenID` | Revoke a CI service token |
 | `GET/POST` | `/orgs/:orgSlug/projects/:projectSlug/sync-targets` | List or create CI sync targets |
@@ -240,6 +271,7 @@ project-scoped service token (`Authorization: Bearer lk_svc_...`).
 | `GET` | `/ci/secrets` | Export project env vars & secrets (`json`, `dotenv`, `shell`, `github-env`) |
 | `PUT` | `/ci/secrets` | Create or update secrets from CI (`write` token required) |
 | `GET` | `/orgs/:orgSlug/audit` | Read audit events |
+| `GET` | `/admin/metrics` | Privacy-preserving runtime/HTTP/storage telemetry (`ADMIN_EMAILS` only) |
 
 ---
 
@@ -265,12 +297,15 @@ project-scoped service token (`Authorization: Bearer lk_svc_...`).
 |---|---|
 | `npm run dev:personal` | Run the personal web app |
 | `npm run dev:org` | Run the organization web app |
+| `npm run dev:admin` | Run the platform admin web app |
 | `npm run dev:extension` | Run the extension in dev mode |
 | `npm run build:personal` | Build the personal web app |
 | `npm run build:org` | Build the organization web app |
+| `npm run build:admin` | Build the platform admin web app |
 | `npm run build:extension` | Build the extension |
 | `npm run typecheck` | Type-check every npm workspace |
-| `cd lockkeep-backend && go test ./...` | Run backend tests |
+| `npm test` | Run `@lockkeep/core` Vitest unit tests |
+| `cd lockkeep-backend && go test -race ./...` | Run backend race-checked tests |
 
 ### Make targets
 
@@ -285,6 +320,7 @@ list.
 | `make start-org-api` | Start only the organizations API |
 | `make start-personal` | Start only the personal web app |
 | `make start-org` | Start only the organizations web app |
+| `make start-admin` | Start only the platform admin web app |
 | `make start-backend` | Start both APIs together |
 | `make start` | Start both APIs and both web apps |
 | `make start-all` | Start everything, including the extension |
@@ -301,20 +337,10 @@ Ports can be overridden: `make start PERSONAL_API_PORT=9000 ORG_API_PORT=9001`.
 
 ## Deployment
 
-`infra/docker-compose.yml` builds both services from
-`lockkeep-backend/Dockerfile` and expects an external `lockkeep-network`:
+`infra/docker-compose.yml` runs `mongo:7`, `personal-api` (port `8000`), and `org-api` (port `8001`) on an internal `lockkeep-net` network with healthchecks and non-root containers. Copy `.env.example` to `.env` at the repository root and set `JWT_SECRET`, `JWT_REFRESH_SECRET`, and `LOCKKEEP_KEK`, then run:
 
 ```bash
-docker network create lockkeep-network
-
-docker build -f lockkeep-backend/Dockerfile \
-  --build-arg SERVICE=personal-api -t lockkeep/personal-api lockkeep-backend
-docker build -f lockkeep-backend/Dockerfile \
-  --build-arg SERVICE=org-api -t lockkeep/org-api lockkeep-backend
-
-docker compose -f infra/docker-compose.yml up -d
+docker compose -f infra/docker-compose.yml up -d --build
 ```
 
-The Compose file maps personal to `8000` and org to `8001` and includes Traefik
-labels for `api.lockkeep.localhost`. Point the web apps at the matching public
-URLs when building for production.
+The Compose file includes Traefik labels for `api.lockkeep.localhost`. Point the web apps at the matching public URLs when building for production.

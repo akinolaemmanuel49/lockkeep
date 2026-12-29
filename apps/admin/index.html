@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" data-product="admin" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="LockKeep Admin — privacy-preserving resource metrics and platform UI appearance."
+    />
+    <title>LockKeep Admin</title>
+    <script>
+      (function () {
+        try {
+          var r = document.documentElement;
+          var t = localStorage.getItem("lockkeep.theme") || "system";
+          var resolved = t === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : t;
+          r.dataset.theme = resolved === "dark" ? "dark" : "light";
+          r.dataset.corners = localStorage.getItem("lockkeep.corners") === "sharp" ? "sharp" : "rounded";
+          r.dataset.density = localStorage.getItem("lockkeep.density") === "compact" ? "compact" : "comfortable";
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

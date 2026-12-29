@@ -11,6 +11,7 @@ import { ProjectScreen } from "./screens/ProjectScreen";
 import { MembersScreen } from "./screens/MembersScreen";
 import { AuditScreen } from "./screens/AuditScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
+import { PERSONAL_API_URL } from "./api";
 
 function OrgApp() {
   const { current } = useOrgs();
@@ -78,7 +79,7 @@ function Root() {
 
 export function App() {
   return (
-    <ThemeProvider product="org">
+    <ThemeProvider product="org" uiSettingsUrl={`${PERSONAL_API_URL}/ui-settings`}>
       <ToastProvider>
         <SessionProvider>
           <Root />

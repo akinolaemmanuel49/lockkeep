@@ -13,41 +13,58 @@ import (
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/infrastructure/persistence/mongo"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	driver "go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
 type Store struct {
-	Accounts       mongo.Collection[domain.Account, bson.ObjectID]
-	Profiles       mongo.Collection[domain.Profile, bson.ObjectID]
-	Vaults         mongo.Collection[domain.PersonalVault, bson.ObjectID]
-	VaultItems     mongo.Collection[domain.VaultItem, bson.ObjectID]
-	Organizations  mongo.Collection[domain.Organization, bson.ObjectID]
-	Memberships    mongo.Collection[domain.Membership, bson.ObjectID]
-	Projects       mongo.Collection[domain.Project, bson.ObjectID]
-	SecretPaths    mongo.Collection[domain.SecretPath, bson.ObjectID]
-	SecretVersions mongo.Collection[domain.SecretVersion, bson.ObjectID]
-	ServiceTokens  mongo.Collection[domain.ServiceToken, bson.ObjectID]
-	SyncTargets    mongo.Collection[domain.SyncTarget, bson.ObjectID]
-	AuditEvents    mongo.Collection[domain.AuditEvent, bson.ObjectID]
+	Accounts         mongo.Collection[domain.Account, bson.ObjectID]
+	RefreshSessions  mongo.Collection[domain.RefreshSession, bson.ObjectID]
+	Profiles         mongo.Collection[domain.Profile, bson.ObjectID]
+	Vaults           mongo.Collection[domain.PersonalVault, bson.ObjectID]
+	VaultItems       mongo.Collection[domain.VaultItem, bson.ObjectID]
+	Organizations    mongo.Collection[domain.Organization, bson.ObjectID]
+	Memberships      mongo.Collection[domain.Membership, bson.ObjectID]
+	OrgInvites       mongo.Collection[domain.OrgInvite, bson.ObjectID]
+	Projects         mongo.Collection[domain.Project, bson.ObjectID]
+	SecretPaths      mongo.Collection[domain.SecretPath, bson.ObjectID]
+	SecretVersions   mongo.Collection[domain.SecretVersion, bson.ObjectID]
+	ServiceTokens    mongo.Collection[domain.ServiceToken, bson.ObjectID]
+	SyncTargets      mongo.Collection[domain.SyncTarget, bson.ObjectID]
+	OIDCPolicies     mongo.Collection[domain.OIDCTrustPolicy, bson.ObjectID]
+	AuditEvents      mongo.Collection[domain.AuditEvent, bson.ObjectID]
+	PlatformSettings mongo.Collection[domain.PlatformUISettings, string]
 
 	db *driver.Database
 }
 
 func New(db *driver.Database) *Store {
 	return &Store{
-		Accounts:       mongo.NewCollection[domain.Account, bson.ObjectID](db, "accounts"),
-		Profiles:       mongo.NewCollection[domain.Profile, bson.ObjectID](db, "profiles"),
-		Vaults:         mongo.NewCollection[domain.PersonalVault, bson.ObjectID](db, "personal_vaults"),
-		VaultItems:     mongo.NewCollection[domain.VaultItem, bson.ObjectID](db, "personal_vault_items"),
-		Organizations:  mongo.NewCollection[domain.Organization, bson.ObjectID](db, "organizations"),
-		Memberships:    mongo.NewCollection[domain.Membership, bson.ObjectID](db, "org_memberships"),
-		Projects:       mongo.NewCollection[domain.Project, bson.ObjectID](db, "org_projects"),
-		SecretPaths:    mongo.NewCollection[domain.SecretPath, bson.ObjectID](db, "org_secret_paths"),
-		SecretVersions: mongo.NewCollection[domain.SecretVersion, bson.ObjectID](db, "org_secret_versions"),
-		ServiceTokens:  mongo.NewCollection[domain.ServiceToken, bson.ObjectID](db, "org_service_tokens"),
-		SyncTargets:    mongo.NewCollection[domain.SyncTarget, bson.ObjectID](db, "org_sync_targets"),
-		AuditEvents:    mongo.NewCollection[domain.AuditEvent, bson.ObjectID](db, "org_audit_events"),
-		db:             db,
+		Accounts:         mongo.NewCollection[domain.Account, bson.ObjectID](db, "accounts"),
+		RefreshSessions:  mongo.NewCollection[domain.RefreshSession, bson.ObjectID](db, "refresh_sessions"),
+		Profiles:         mongo.NewCollection[domain.Profile, bson.ObjectID](db, "profiles"),
+		Vaults:           mongo.NewCollection[domain.PersonalVault, bson.ObjectID](db, "personal_vaults"),
+		VaultItems:       mongo.NewCollection[domain.VaultItem, bson.ObjectID](db, "personal_vault_items"),
+		Organizations:    mongo.NewCollection[domain.Organization, bson.ObjectID](db, "organizations"),
+		Memberships:      mongo.NewCollection[domain.Membership, bson.ObjectID](db, "org_memberships"),
+		OrgInvites:       mongo.NewCollection[domain.OrgInvite, bson.ObjectID](db, "org_invites"),
+		Projects:         mongo.NewCollection[domain.Project, bson.ObjectID](db, "org_projects"),
+		SecretPaths:      mongo.NewCollection[domain.SecretPath, bson.ObjectID](db, "org_secret_paths"),
+		SecretVersions:   mongo.NewCollection[domain.SecretVersion, bson.ObjectID](db, "org_secret_versions"),
+		ServiceTokens:    mongo.NewCollection[domain.ServiceToken, bson.ObjectID](db, "org_service_tokens"),
+		SyncTargets:      mongo.NewCollection[domain.SyncTarget, bson.ObjectID](db, "org_sync_targets"),
+		OIDCPolicies:     mongo.NewCollection[domain.OIDCTrustPolicy, bson.ObjectID](db, "org_oidc_policies"),
+		AuditEvents:      mongo.NewCollection[domain.AuditEvent, bson.ObjectID](db, "org_audit_events"),
+		PlatformSettings: mongo.NewCollection[domain.PlatformUISettings, string](db, "platform_settings"),
+		db:               db,
 	}
+}
+
+func (s *Store) Ping(ctx context.Context) error {
+	if s.db == nil {
+		return errors.New("database not initialized")
+	}
+	return s.db.Client().Ping(ctx, readpref.Primary())
 }
 
 func (s *Store) EnsureIndexes(ctx context.Context) error {
@@ -59,18 +76,24 @@ func (s *Store) EnsureIndexes(ctx context.Context) error {
 		unique bool
 	}{
 		{s.Accounts, []string{"email"}, true},
+		{s.RefreshSessions, []string{"token_hash"}, true},
+		{s.RefreshSessions, []string{"account_id", "family_id"}, false},
 		{s.Profiles, []string{"account_id"}, true},
 		{s.Vaults, []string{"profile_id"}, true},
 		{s.VaultItems, []string{"profile_id", "updated_at"}, false},
 		{s.Organizations, []string{"slug"}, true},
 		{s.Memberships, []string{"organization_id", "profile_id"}, true},
 		{s.Memberships, []string{"profile_id"}, false},
+		{s.OrgInvites, []string{"token_hash"}, true},
+		{s.OrgInvites, []string{"organization_id", "created_at"}, false},
+		{s.OrgInvites, []string{"email"}, false},
 		{s.Projects, []string{"organization_id", "slug"}, true},
 		{s.SecretPaths, []string{"project_id", "path"}, true},
 		{s.SecretVersions, []string{"secret_path_id", "version"}, true},
 		{s.ServiceTokens, []string{"token_hash"}, true},
 		{s.ServiceTokens, []string{"project_id", "created_at"}, false},
 		{s.SyncTargets, []string{"project_id", "created_at"}, false},
+		{s.OIDCPolicies, []string{"project_id", "created_at"}, false},
 		{s.AuditEvents, []string{"organization_id", "created_at"}, false},
 	}
 	for _, idx := range indexes {
@@ -117,6 +140,62 @@ func (s *Store) TouchLogin(ctx context.Context, id bson.ObjectID) error {
 
 func (s *Store) UpdateAccountPassword(ctx context.Context, id bson.ObjectID, hash string) error {
 	_, err := s.Accounts.UpdateByID(ctx, id, mongo.Update{Set: bson.M{"password_hash": hash}})
+	return err
+}
+
+func (s *Store) UpdateAccountTOTP(ctx context.Context, id bson.ObjectID, enabled bool, ciphertext, nonce []byte, recoveryHashes []string) error {
+	_, err := s.Accounts.UpdateByID(ctx, id, mongo.Update{Set: bson.M{
+		"totp_enabled":           enabled,
+		"totp_secret_ciphertext": ciphertext,
+		"totp_secret_nonce":      nonce,
+		"totp_recovery_hashes":   recoveryHashes,
+	}})
+	return err
+}
+
+// ─── Refresh sessions ─────────────────────────────────────────────────────
+
+func (s *Store) CreateRefreshSession(ctx context.Context, rs *domain.RefreshSession) error {
+	return s.RefreshSessions.Create(ctx, *rs)
+}
+
+func (s *Store) FindRefreshSessionByHash(ctx context.Context, hash string) (*domain.RefreshSession, error) {
+	rs, err := s.RefreshSessions.FindOne(ctx, mongo.Query{Filter: bson.M{"token_hash": hash}})
+	if err != nil {
+		if errors.Is(err, mongo.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &rs, nil
+}
+
+func (s *Store) MarkRefreshSessionReplaced(ctx context.Context, id, replacedBy bson.ObjectID, at time.Time) error {
+	_, err := s.RefreshSessions.UpdateByID(ctx, id, mongo.Update{Set: bson.M{
+		"replaced_by": replacedBy,
+		"revoked_at":  at,
+	}})
+	return err
+}
+
+func (s *Store) RevokeRefreshSession(ctx context.Context, id bson.ObjectID, at time.Time) error {
+	_, err := s.RefreshSessions.UpdateByID(ctx, id, mongo.Update{Set: bson.M{"revoked_at": at}})
+	return err
+}
+
+func (s *Store) RevokeRefreshFamily(ctx context.Context, familyID string, at time.Time) error {
+	_, err := s.RefreshSessions.UpdateMany(ctx,
+		mongo.Query{Filter: bson.M{"family_id": familyID, "revoked_at": bson.M{"$exists": false}}},
+		mongo.Update{Set: bson.M{"revoked_at": at}},
+	)
+	return err
+}
+
+func (s *Store) RevokeAllAccountRefreshSessions(ctx context.Context, accountID bson.ObjectID, at time.Time) error {
+	_, err := s.RefreshSessions.UpdateMany(ctx,
+		mongo.Query{Filter: bson.M{"account_id": accountID, "revoked_at": bson.M{"$exists": false}}},
+		mongo.Update{Set: bson.M{"revoked_at": at}},
+	)
 	return err
 }
 
@@ -178,6 +257,28 @@ func (s *Store) FindProfilesByIDs(ctx context.Context, ids []bson.ObjectID) ([]d
 // ─── Personal vault ───────────────────────────────────────────────────────
 
 func (s *Store) UpsertVault(ctx context.Context, v *domain.PersonalVault) error {
+	now := time.Now()
+	v.UpdatedAt = now
+	if v.CreatedAt.IsZero() {
+		v.CreatedAt = now
+	}
+	if s.db != nil {
+		doc := bson.M{
+			"profile_id":        v.ProfileID,
+			"version":           v.Version,
+			"verification_hash": v.VerificationHash,
+			"kdf":               v.KDF,
+			"created_at":        v.CreatedAt,
+			"updated_at":        v.UpdatedAt,
+		}
+		_, err := s.db.Collection("personal_vaults").UpdateOne(
+			ctx,
+			bson.M{"profile_id": v.ProfileID},
+			bson.M{"$set": doc},
+			options.UpdateOne().SetUpsert(true),
+		)
+		return err
+	}
 	existing, err := s.Vaults.FindOne(ctx, mongo.Query{Filter: bson.M{"profile_id": v.ProfileID}})
 	if err != nil && !errors.Is(err, mongo.ErrNotFound) {
 		return err
@@ -485,6 +586,37 @@ func (s *Store) ListSecretVersions(ctx context.Context, pathID bson.ObjectID) ([
 	return res.Data, nil
 }
 
+func (s *Store) DestroySecretVersion(ctx context.Context, id bson.ObjectID) error {
+	_, err := s.SecretVersions.UpdateByID(ctx, id, mongo.Update{Set: bson.M{
+		"destroyed":  true,
+		"ciphertext": []byte{},
+		"nonce":      []byte{},
+		"data_hash":  "",
+	}})
+	return err
+}
+
+func (s *Store) UpdateSecretVersionCiphertext(ctx context.Context, id bson.ObjectID, keyVersion int, ciphertext, nonce []byte) error {
+	_, err := s.SecretVersions.UpdateByID(ctx, id, mongo.Update{Set: bson.M{
+		"key_version": keyVersion,
+		"ciphertext":  ciphertext,
+		"nonce":       nonce,
+	}})
+	return err
+}
+
+func (s *Store) ListSecretVersionsByOrg(ctx context.Context, orgID bson.ObjectID) ([]domain.SecretVersion, error) {
+	res, err := s.SecretVersions.FindMany(ctx,
+		mongo.Query{Filter: bson.M{"organization_id": orgID, "destroyed": bson.M{"$ne": true}}},
+		nil,
+		mongo.Page{},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return res.Data, nil
+}
+
 // ─── Service tokens & CI sync targets ─────────────────────────────────────
 
 func (s *Store) CreateServiceToken(ctx context.Context, t *domain.ServiceToken) error {
@@ -539,6 +671,10 @@ func (s *Store) DeleteServiceTokensByProject(ctx context.Context, projectID bson
 	return s.ServiceTokens.DeleteMany(ctx, mongo.Query{Filter: bson.M{"project_id": projectID}})
 }
 
+func (s *Store) DeleteServiceTokensByOrg(ctx context.Context, orgID bson.ObjectID) (int64, error) {
+	return s.ServiceTokens.DeleteMany(ctx, mongo.Query{Filter: bson.M{"organization_id": orgID}})
+}
+
 func (s *Store) CreateSyncTarget(ctx context.Context, t *domain.SyncTarget) error {
 	return s.SyncTargets.Create(ctx, *t)
 }
@@ -579,20 +715,15 @@ func (s *Store) DeleteSyncTargetsByProject(ctx context.Context, projectID bson.O
 	return s.SyncTargets.DeleteMany(ctx, mongo.Query{Filter: bson.M{"project_id": projectID}})
 }
 
-// ─── Audit ────────────────────────────────────────────────────────────────
-
-func (s *Store) LogAudit(ctx context.Context, e *domain.AuditEvent) {
-	_ = s.AuditEvents.Create(ctx, *e)
+func (s *Store) DeleteSyncTargetsByOrg(ctx context.Context, orgID bson.ObjectID) (int64, error) {
+	return s.SyncTargets.DeleteMany(ctx, mongo.Query{Filter: bson.M{"organization_id": orgID}})
 }
 
-func (s *Store) ListAudit(ctx context.Context, orgID bson.ObjectID, limit int) ([]domain.AuditEvent, error) {
-	if limit <= 0 {
-		limit = 100
-	}
-	res, err := s.AuditEvents.FindMany(ctx,
+func (s *Store) ListSyncTargetsByOrg(ctx context.Context, orgID bson.ObjectID) ([]domain.SyncTarget, error) {
+	res, err := s.SyncTargets.FindMany(ctx,
 		mongo.Query{Filter: bson.M{"organization_id": orgID}},
-		[]mongo.SortField{{Field: "created_at", Order: mongo.Descending}},
-		mongo.Page{Limit: limit},
+		nil,
+		mongo.Page{},
 	)
 	if err != nil {
 		return nil, err
@@ -600,5 +731,273 @@ func (s *Store) ListAudit(ctx context.Context, orgID bson.ObjectID, limit int) (
 	return res.Data, nil
 }
 
+// ─── Org invites ──────────────────────────────────────────────────────────
+
+func (s *Store) CreateOrgInvite(ctx context.Context, inv *domain.OrgInvite) error {
+	return s.OrgInvites.Create(ctx, *inv)
+}
+
+func (s *Store) ListOrgInvites(ctx context.Context, orgID bson.ObjectID) ([]domain.OrgInvite, error) {
+	res, err := s.OrgInvites.FindMany(ctx,
+		mongo.Query{Filter: bson.M{"organization_id": orgID}},
+		[]mongo.SortField{{Field: "created_at", Order: mongo.Descending}},
+		mongo.Page{},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return res.Data, nil
+}
+
+func (s *Store) ListPendingInvitesByEmail(ctx context.Context, email string, now time.Time) ([]domain.OrgInvite, error) {
+	res, err := s.OrgInvites.FindMany(ctx,
+		mongo.Query{Filter: bson.M{
+			"email":       email,
+			"accepted_at": bson.M{"$exists": false},
+			"revoked_at":  bson.M{"$exists": false},
+			"expires_at":  bson.M{"$gt": now},
+		}},
+		[]mongo.SortField{{Field: "created_at", Order: mongo.Descending}},
+		mongo.Page{},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return res.Data, nil
+}
+
+func (s *Store) FindOrgInviteByHash(ctx context.Context, hash string) (*domain.OrgInvite, error) {
+	inv, err := s.OrgInvites.FindOne(ctx, mongo.Query{Filter: bson.M{"token_hash": hash}})
+	if err != nil {
+		if errors.Is(err, mongo.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &inv, nil
+}
+
+func (s *Store) FindOrgInviteByID(ctx context.Context, id, orgID bson.ObjectID) (*domain.OrgInvite, error) {
+	inv, err := s.OrgInvites.FindOne(ctx, mongo.Query{Filter: bson.M{"_id": id, "organization_id": orgID}})
+	if err != nil {
+		if errors.Is(err, mongo.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &inv, nil
+}
+
+func (s *Store) MarkOrgInviteAccepted(ctx context.Context, id bson.ObjectID, at time.Time) error {
+	_, err := s.OrgInvites.UpdateByID(ctx, id, mongo.Update{Set: bson.M{"accepted_at": at}})
+	return err
+}
+
+func (s *Store) RevokeOrgInvite(ctx context.Context, id bson.ObjectID, at time.Time) error {
+	_, err := s.OrgInvites.UpdateByID(ctx, id, mongo.Update{Set: bson.M{"revoked_at": at}})
+	return err
+}
+
+func (s *Store) DeleteOrgInvitesByOrg(ctx context.Context, orgID bson.ObjectID) (int64, error) {
+	return s.OrgInvites.DeleteMany(ctx, mongo.Query{Filter: bson.M{"organization_id": orgID}})
+}
+
+// ─── OIDC trust policies ──────────────────────────────────────────────────
+
+func (s *Store) CreateOIDCPolicy(ctx context.Context, p *domain.OIDCTrustPolicy) error {
+	return s.OIDCPolicies.Create(ctx, *p)
+}
+
+func (s *Store) ListOIDCPoliciesByProject(ctx context.Context, projectID bson.ObjectID) ([]domain.OIDCTrustPolicy, error) {
+	res, err := s.OIDCPolicies.FindMany(ctx,
+		mongo.Query{Filter: bson.M{"project_id": projectID}},
+		[]mongo.SortField{{Field: "created_at", Order: mongo.Descending}},
+		mongo.Page{},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return res.Data, nil
+}
+
+func (s *Store) FindOIDCPolicyByID(ctx context.Context, id, projectID bson.ObjectID) (*domain.OIDCTrustPolicy, error) {
+	p, err := s.OIDCPolicies.FindOne(ctx, mongo.Query{Filter: bson.M{"_id": id, "project_id": projectID}})
+	if err != nil {
+		if errors.Is(err, mongo.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &p, nil
+}
+
+func (s *Store) DeleteOIDCPolicy(ctx context.Context, id bson.ObjectID) error {
+	return s.OIDCPolicies.DeleteByID(ctx, id)
+}
+
+func (s *Store) DeleteOIDCPoliciesByProject(ctx context.Context, projectID bson.ObjectID) (int64, error) {
+	return s.OIDCPolicies.DeleteMany(ctx, mongo.Query{Filter: bson.M{"project_id": projectID}})
+}
+
+func (s *Store) DeleteOIDCPoliciesByOrg(ctx context.Context, orgID bson.ObjectID) (int64, error) {
+	return s.OIDCPolicies.DeleteMany(ctx, mongo.Query{Filter: bson.M{"organization_id": orgID}})
+}
+
+// ─── Audit ────────────────────────────────────────────────────────────────
+
+type AuditFilter struct {
+	Action         string
+	ResourceType   string
+	ActorProfileID *bson.ObjectID
+	From           *time.Time
+	To             *time.Time
+	Limit          int
+	Offset         int
+}
+
+func (s *Store) LogAudit(ctx context.Context, e *domain.AuditEvent) {
+	_ = s.AuditEvents.Create(ctx, *e)
+}
+
+func (s *Store) ListAudit(ctx context.Context, orgID bson.ObjectID, limit int) ([]domain.AuditEvent, error) {
+	events, _, err := s.ListAuditFiltered(ctx, orgID, AuditFilter{Limit: limit})
+	return events, err
+}
+
+func (s *Store) ListAuditFiltered(ctx context.Context, orgID bson.ObjectID, f AuditFilter) ([]domain.AuditEvent, int64, error) {
+	limit := f.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	filter := bson.M{"organization_id": orgID}
+	if f.Action != "" {
+		filter["action"] = f.Action
+	}
+	if f.ResourceType != "" {
+		filter["resource_type"] = f.ResourceType
+	}
+	if f.ActorProfileID != nil {
+		filter["actor_profile_id"] = *f.ActorProfileID
+	}
+	if f.From != nil || f.To != nil {
+		rangeQ := bson.M{}
+		if f.From != nil {
+			rangeQ["$gte"] = *f.From
+		}
+		if f.To != nil {
+			rangeQ["$lte"] = *f.To
+		}
+		filter["created_at"] = rangeQ
+	}
+	res, err := s.AuditEvents.FindMany(ctx,
+		mongo.Query{Filter: filter},
+		[]mongo.SortField{{Field: "created_at", Order: mongo.Descending}},
+		mongo.Page{Limit: limit, Offset: offset},
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	return res.Data, res.TotalCount, nil
+}
+
 // Raw exposes the underlying database for migrations.
 func (s *Store) Raw() *driver.Database { return s.db }
+
+// ─── Platform UI settings & privacy-preserving storage stats ──────────────
+
+const uiSettingsDocID = "ui"
+
+func defaultPlatformUISettings() *domain.PlatformUISettings {
+	return &domain.PlatformUISettings{
+		ID:           uiSettingsDocID,
+		Corners:      "rounded",
+		DefaultTheme: "system",
+		Density:      "comfortable",
+	}
+}
+
+func (s *Store) GetUISettings(ctx context.Context) (*domain.PlatformUISettings, error) {
+	doc, err := s.PlatformSettings.FindByID(ctx, uiSettingsDocID)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNotFound) {
+			return defaultPlatformUISettings(), nil
+		}
+		return nil, err
+	}
+	if doc.Corners == "" {
+		doc.Corners = "rounded"
+	}
+	if doc.DefaultTheme == "" {
+		doc.DefaultTheme = "system"
+	}
+	if doc.Density == "" {
+		doc.Density = "comfortable"
+	}
+	return &doc, nil
+}
+
+func (s *Store) UpsertUISettings(ctx context.Context, settings *domain.PlatformUISettings) error {
+	settings.ID = uiSettingsDocID
+	settings.UpdatedAt = time.Now()
+	if s.db != nil {
+		_, err := s.db.Collection("platform_settings").UpdateOne(
+			ctx,
+			bson.M{"_id": uiSettingsDocID},
+			bson.M{"$set": bson.M{
+				"corners":       settings.Corners,
+				"default_theme": settings.DefaultTheme,
+				"density":       settings.Density,
+				"updated_by":    settings.UpdatedBy,
+				"updated_at":    settings.UpdatedAt,
+			}},
+			options.UpdateOne().SetUpsert(true),
+		)
+		return err
+	}
+	existing, err := s.PlatformSettings.FindByID(ctx, uiSettingsDocID)
+	if err == nil && existing.ID != "" {
+		_, err = s.PlatformSettings.Replace(ctx, uiSettingsDocID, *settings)
+		return err
+	}
+	return s.PlatformSettings.Create(ctx, *settings)
+}
+
+// StorageStats returns aggregate byte-size and ping metrics for the database
+// without reading or exposing document/secret counts.
+func (s *Store) StorageStats(ctx context.Context) (domain.StorageMetrics, error) {
+	var out domain.StorageMetrics
+	if s.db == nil {
+		return out, nil
+	}
+	start := time.Now()
+	if err := s.Ping(ctx); err != nil {
+		return out, err
+	}
+	out.PingLatencyMs = float64(time.Since(start).Microseconds()) / 1000.0
+
+	var raw struct {
+		DataSize    int64 `bson:"dataSize"`
+		StorageSize int64 `bson:"storageSize"`
+		IndexSize   int64 `bson:"indexSize"`
+		FSUsedSize  int64 `bson:"fsUsedSize"`
+		FSTotalSize int64 `bson:"fsTotalSize"`
+		Collections int64 `bson:"collections"`
+	}
+	if err := s.db.RunCommand(ctx, bson.D{{Key: "dbStats", Value: 1}, {Key: "scale", Value: 1}}).Decode(&raw); err != nil {
+		return out, err
+	}
+	out.DataSizeBytes = raw.DataSize
+	out.StorageSizeBytes = raw.StorageSize
+	out.IndexSizeBytes = raw.IndexSize
+	out.FSUsedBytes = raw.FSUsedSize
+	out.FSTotalBytes = raw.FSTotalSize
+	out.Collections = raw.Collections
+	return out, nil
+}

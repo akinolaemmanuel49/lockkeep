@@ -6,6 +6,7 @@ import (
 	"context"
 	"log"
 
+	"github.com/akinolaemmanuel49/lockkeep-backend/internal/admin"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/auth"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/config"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/httpapi"
@@ -21,8 +22,11 @@ func main() {
 		log.Println("No .env file found")
 	}
 	cfg := config.Load()
-	ctx := context.Background()
+	if err := cfg.Validate(false); err != nil {
+		log.Fatal(err)
+	}
 
+	ctx := context.Background()
 	db, err := mongo.Connect(ctx, cfg.MongoURI, "lockkeep")
 	if err != nil {
 		log.Fatal(err)
@@ -35,38 +39,56 @@ func main() {
 	}
 
 	jwtManager := auth.NewManager(cfg.JWTSecret, cfg.JWTRefreshSecret, cfg.JWTExpiry, cfg.RefreshExpiry)
-	handler := personal.NewHandler(personal.NewService(st, jwtManager))
+	handler := personal.NewHandler(personal.NewService(st, jwtManager, cfg.TOTPEncryptionKey))
+	adminHandler := admin.NewHandler(st)
 
-	r := server.New(cfg.AllowedOrigins)
+	r, metrics := server.NewWithMetrics(cfg.AllowedOrigins, st.Ping)
+
+	authRateLimit := httpapi.RateLimit(30, 15)
+	verifyRateLimit := httpapi.RateLimit(20, 10)
 
 	v1 := r.Group("/api/personal/v1")
 	{
-		v1.POST("/auth/register", handler.Register)
-		v1.POST("/auth/login", handler.Login)
-		v1.POST("/auth/refresh", handler.Refresh)
+		v1.POST("/auth/register", authRateLimit, handler.Register)
+		v1.POST("/auth/login", authRateLimit, handler.Login)
+		v1.POST("/auth/login/mfa", authRateLimit, handler.LoginMFA)
+		v1.POST("/auth/refresh", authRateLimit, handler.Refresh)
+		v1.POST("/auth/logout", handler.Logout)
 		v1.GET("/crypto-policy", handler.CryptoPolicy)
+		v1.GET("/ui-settings", adminHandler.GetUISettings)
 
-		auth := v1.Group("")
-		auth.Use(httpapi.Auth(jwtManager))
+		adminGroup := v1.Group("/admin")
+		adminGroup.Use(httpapi.Auth(jwtManager), httpapi.RequireAdmin(cfg.AdminEmails))
 		{
-			auth.GET("/me", handler.Me)
-			auth.PATCH("/me", handler.UpdateMe)
-			auth.POST("/me/password", handler.ChangePassword)
+			adminGroup.GET("/metrics", admin.MetricsHandler("personal-api", metrics, st.StorageStats))
+			adminGroup.GET("/ui-settings", adminHandler.GetUISettings)
+			adminGroup.PUT("/ui-settings", adminHandler.UpdateUISettings)
+		}
 
-			auth.GET("/me/vault/kdf", handler.GetKDF)
-			auth.POST("/me/vault/setup", handler.SetupVault)
-			auth.POST("/me/vault/verify", handler.VerifyVault)
+		authenticated := v1.Group("")
+		authenticated.Use(httpapi.Auth(jwtManager))
+		{
+			authenticated.GET("/me", handler.Me)
+			authenticated.PATCH("/me", handler.UpdateMe)
+			authenticated.POST("/me/password", authRateLimit, handler.ChangePassword)
 
-			auth.GET("/me/vault/items", handler.ListItems)
-			auth.POST("/me/vault/items", handler.CreateItem)
-			auth.GET("/me/vault/items/:itemID", handler.GetItem)
-			auth.PUT("/me/vault/items/:itemID", handler.UpdateItem)
-			auth.DELETE("/me/vault/items/:itemID", handler.DeleteItem)
+			authenticated.POST("/me/mfa/setup", handler.SetupMFA)
+			authenticated.POST("/me/mfa/enable", authRateLimit, handler.EnableMFA)
+			authenticated.POST("/me/mfa/disable", authRateLimit, handler.DisableMFA)
+			authenticated.POST("/me/mfa/recovery-codes", authRateLimit, handler.RegenerateRecoveryCodes)
+
+			authenticated.GET("/me/vault/kdf", handler.GetKDF)
+			authenticated.POST("/me/vault/setup", handler.SetupVault)
+			authenticated.POST("/me/vault/rotate", httpapi.MaxBodyBytes(10<<20), handler.RotateVault)
+			authenticated.POST("/me/vault/verify", verifyRateLimit, handler.VerifyVault)
+
+			authenticated.GET("/me/vault/items", handler.ListItems)
+			authenticated.POST("/me/vault/items", handler.CreateItem)
+			authenticated.GET("/me/vault/items/:itemID", handler.GetItem)
+			authenticated.PUT("/me/vault/items/:itemID", handler.UpdateItem)
+			authenticated.DELETE("/me/vault/items/:itemID", handler.DeleteItem)
 		}
 	}
 
-	log.Printf("personal-api listening on :%s", cfg.Port)
-	if err := r.Run(":" + cfg.Port); err != nil {
-		log.Fatal(err)
-	}
+	server.ListenAndServeGraceful(ctx, "personal-api", cfg.Port, r, nil)
 }

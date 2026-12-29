@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/cisync"
@@ -19,6 +21,13 @@ import (
 )
 
 const serviceTokenPrefix = "lk_svc_"
+
+var ciKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// ValidCIKeyName reports whether a secret/env key is safe for shell, dotenv, and $GITHUB_ENV export.
+func ValidCIKeyName(k string) bool {
+	return ciKeyPattern.MatchString(k)
+}
 
 // ─── Service tokens ───────────────────────────────────────────────────────
 
@@ -242,12 +251,13 @@ func (s *Service) CreateSyncTarget(ctx context.Context, profileID bson.ObjectID,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
-	ct, nonce, err := s.sealer.SealJSON(org.ID, target.ID, 1, map[string]string{"token": in.Token})
+	ct, nonce, kv, err := s.sealer.SealJSONVersioned(org.ID, target.ID, 1, map[string]string{"token": in.Token})
 	if err != nil {
 		return nil, err
 	}
 	target.CredentialCiphertext = ct
 	target.CredentialNonce = nonce
+	target.KeyVersion = kv
 
 	if err := s.store.CreateSyncTarget(ctx, target); err != nil {
 		return nil, err
@@ -312,18 +322,23 @@ func (s *Service) UpdateSyncTarget(ctx context.Context, profileID bson.ObjectID,
 		set["prune_removed"] = *in.PruneRemoved
 	}
 	if in.Token != nil && strings.TrimSpace(*in.Token) != "" {
-		ct, nonce, err := s.sealer.SealJSON(org.ID, target.ID, 1, map[string]string{"token": strings.TrimSpace(*in.Token)})
+		ct, nonce, kv, err := s.sealer.SealJSONVersioned(org.ID, target.ID, 1, map[string]string{"token": strings.TrimSpace(*in.Token)})
 		if err != nil {
 			return nil, err
 		}
 		set["credential_ciphertext"] = ct
 		set["credential_nonce"] = nonce
+		set["key_version"] = kv
 	}
 	if len(set) > 0 {
 		set["updated_at"] = time.Now()
 		if err := s.store.UpdateSyncTarget(ctx, target.ID, set); err != nil {
 			return nil, err
 		}
+		s.audit(ctx, &org.ID, &profileID, "sync_target.update", "sync_target", target.ID.Hex(), bson.M{
+			"project": p.Slug,
+			"repo":    target.Repo,
+		})
 	}
 	return s.store.FindSyncTargetByID(ctx, target.ID, p.ID)
 }
@@ -387,7 +402,22 @@ func (s *Service) RunSyncTarget(ctx context.Context, profileID bson.ObjectID, or
 	return s.executeSyncTarget(ctx, org, p, target, &profileID)
 }
 
+func (s *Service) lockForTarget(targetID bson.ObjectID) *sync.Mutex {
+	s.syncLocksMu.Lock()
+	defer s.syncLocksMu.Unlock()
+	mu, ok := s.syncLocks[targetID]
+	if !ok {
+		mu = &sync.Mutex{}
+		s.syncLocks[targetID] = mu
+	}
+	return mu
+}
+
 func (s *Service) executeSyncTarget(ctx context.Context, org *domain.Organization, p *domain.Project, target *domain.SyncTarget, actorID *bson.ObjectID) (*cisync.SyncResult, error) {
+	mu := s.lockForTarget(target.ID)
+	mu.Lock()
+	defer mu.Unlock()
+
 	provider, ok := s.syncProviders[target.Provider]
 	if !ok {
 		return nil, ErrInvalidInput
@@ -396,7 +426,7 @@ func (s *Service) executeSyncTarget(ctx context.Context, org *domain.Organizatio
 	var cred struct {
 		Token string `json:"token"`
 	}
-	if err := s.sealer.OpenJSON(org.ID, target.ID, 1, target.CredentialCiphertext, target.CredentialNonce, &cred); err != nil {
+	if err := s.sealer.OpenJSONVersioned(org.ID, target.ID, 1, target.KeyVersion, target.CredentialCiphertext, target.CredentialNonce, &cred); err != nil {
 		return nil, err
 	}
 
@@ -419,7 +449,7 @@ func (s *Service) executeSyncTarget(ctx context.Context, org *domain.Organizatio
 			continue
 		}
 		data := map[string]any{}
-		if err := s.sealer.OpenJSON(org.ID, pathDoc.ID, v.Version, v.Ciphertext, v.Nonce, &data); err != nil {
+		if err := s.sealer.OpenJSONVersioned(org.ID, pathDoc.ID, v.Version, v.KeyVersion, v.Ciphertext, v.Nonce, &data); err != nil {
 			return nil, err
 		}
 		keys := make([]string, 0, len(data))
@@ -484,8 +514,10 @@ func (s *Service) executeSyncTarget(ctx context.Context, org *domain.Organizatio
 }
 
 func (s *Service) triggerAutoSync(org *domain.Organization, p *domain.Project, changedPath string) {
+	s.syncWG.Add(1)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer s.syncWG.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		targets, err := s.store.ListSyncTargetsByProject(ctx, p.ID)
 		if err != nil {
@@ -495,7 +527,16 @@ func (s *Service) triggerAutoSync(org *domain.Organization, p *domain.Project, c
 			if !targets[i].AutoSync || !matchPathPrefix(changedPath, targets[i].PathPrefix) {
 				continue
 			}
-			_, _ = s.executeSyncTarget(ctx, org, p, &targets[i], nil)
+			for attempt := 0; attempt < 3; attempt++ {
+				if _, err := s.executeSyncTarget(ctx, org, p, &targets[i], nil); err == nil {
+					break
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(time.Duration(250*(1<<attempt)) * time.Millisecond):
+				}
+			}
 		}
 	}()
 }
@@ -526,6 +567,9 @@ type CISetSecretInput struct {
 
 func (s *Service) AuthenticateServiceToken(ctx context.Context, rawToken string) (*domain.ServiceToken, *domain.Organization, *domain.Project, error) {
 	rawToken = strings.TrimSpace(rawToken)
+	if strings.HasPrefix(rawToken, oidcTokenPrefix) {
+		return s.validateEphemeralOIDCToken(ctx, rawToken)
+	}
 	if !strings.HasPrefix(rawToken, serviceTokenPrefix) {
 		return nil, nil, nil, ErrUnauthorizedToken
 	}
@@ -585,7 +629,7 @@ func (s *Service) CIExportSecrets(ctx context.Context, rawToken, prefix string) 
 			continue
 		}
 		data := map[string]any{}
-		if err := s.sealer.OpenJSON(org.ID, pathDoc.ID, v.Version, v.Ciphertext, v.Nonce, &data); err != nil {
+		if err := s.sealer.OpenJSONVersioned(org.ID, pathDoc.ID, v.Version, v.KeyVersion, v.Ciphertext, v.Nonce, &data); err != nil {
 			return nil, err
 		}
 		keys := make([]string, 0, len(data))
@@ -650,6 +694,11 @@ func (s *Service) CISetSecret(ctx context.Context, rawToken string, in CISetSecr
 	if !pathPattern.MatchString(in.Path) || len(in.Data) == 0 {
 		return nil, ErrInvalidInput
 	}
+	for k := range in.Data {
+		if !ValidCIKeyName(k) {
+			return nil, ErrInvalidInput
+		}
+	}
 	if !pathAllowed(in.Path, tok.PathPrefixes) {
 		return nil, ErrForbidden
 	}
@@ -691,40 +740,56 @@ func (s *Service) CISetSecret(ctx context.Context, rawToken string, in CISetSecr
 		return s.view(ctx, pathDoc, 1, in.Data, pathDoc.Metadata)
 	}
 
-	mergedData := make(map[string]any, len(in.Data))
-	mergedTypes := make(map[string]domain.KeyKind, len(in.KeyTypes))
-	if in.Merge {
-		curVer, err := s.store.FindSecretVersion(ctx, existing.ID, existing.CurrentVersion)
-		if err != nil {
-			return nil, err
+	var mergedData map[string]any
+	var mergedTypes map[string]domain.KeyKind
+	var next int
+	for attempt := 0; attempt < 3; attempt++ {
+		existing, err = s.store.FindSecretPathByPath(ctx, p.ID, in.Path)
+		if err != nil || existing == nil {
+			return nil, ErrSecretNotFound
 		}
-		if curVer != nil && !curVer.Destroyed {
-			prevData := map[string]any{}
-			if err := s.sealer.OpenJSON(org.ID, existing.ID, curVer.Version, curVer.Ciphertext, curVer.Nonce, &prevData); err != nil {
+		mergedData = make(map[string]any, len(in.Data))
+		mergedTypes = make(map[string]domain.KeyKind, len(in.KeyTypes))
+		if in.Merge {
+			curVer, err := s.store.FindSecretVersion(ctx, existing.ID, existing.CurrentVersion)
+			if err != nil {
 				return nil, err
 			}
-			for k, v := range prevData {
-				mergedData[k] = v
+			if curVer != nil && !curVer.Destroyed {
+				prevData := map[string]any{}
+				if err := s.sealer.OpenJSONVersioned(org.ID, existing.ID, curVer.Version, curVer.KeyVersion, curVer.Ciphertext, curVer.Nonce, &prevData); err != nil {
+					return nil, err
+				}
+				for k, v := range prevData {
+					mergedData[k] = v
+				}
+			}
+			for k, kt := range existing.KeyTypes {
+				mergedTypes[k] = kt
 			}
 		}
-		for k, kt := range existing.KeyTypes {
+		for k, v := range in.Data {
+			mergedData[k] = v
+		}
+		for k, kt := range in.KeyTypes {
 			mergedTypes[k] = kt
 		}
-	}
-	for k, v := range in.Data {
-		mergedData[k] = v
-	}
-	for k, kt := range in.KeyTypes {
-		mergedTypes[k] = kt
-	}
-	if !in.Merge && in.KeyTypes == nil {
-		for k, kt := range existing.KeyTypes {
-			mergedTypes[k] = kt
+		if !in.Merge && in.KeyTypes == nil {
+			for k, kt := range existing.KeyTypes {
+				mergedTypes[k] = kt
+			}
 		}
-	}
 
-	next := existing.LatestVersion + 1
-	if err := s.writeVersion(ctx, existing, next, mergedData, tok.CreatedBy); err != nil {
+		next = existing.LatestVersion + 1
+		err = s.writeVersion(ctx, existing, next, mergedData, tok.CreatedBy)
+		if err == nil {
+			break
+		}
+		if !isDuplicateKeyErr(err) {
+			return nil, err
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	normalizedKT := normalizeKeyTypes(mergedData, mergedTypes)
@@ -755,8 +820,16 @@ func (s *Service) CISetSecret(ctx context.Context, rawToken string, in CISetSecr
 // ─── Formatting & helpers ─────────────────────────────────────────────────
 
 func FormatDotenv(entries []CIExportEntry) string {
+	out, _ := FormatDotenvSafe(entries)
+	return out
+}
+
+func FormatDotenvSafe(entries []CIExportEntry) (string, error) {
 	var b strings.Builder
 	for _, e := range entries {
+		if !ValidCIKeyName(e.Key) {
+			return "", fmt.Errorf("%w: invalid key name %q", ErrInvalidInput, e.Key)
+		}
 		b.WriteString(e.Key)
 		b.WriteByte('=')
 		if needsDotenvQuote(e.Value) {
@@ -766,24 +839,40 @@ func FormatDotenv(entries []CIExportEntry) string {
 		}
 		b.WriteByte('\n')
 	}
-	return b.String()
+	return b.String(), nil
 }
 
 func FormatShell(entries []CIExportEntry) string {
+	out, _ := FormatShellSafe(entries)
+	return out
+}
+
+func FormatShellSafe(entries []CIExportEntry) (string, error) {
 	var b strings.Builder
 	for _, e := range entries {
+		if !ValidCIKeyName(e.Key) {
+			return "", fmt.Errorf("%w: invalid key name %q", ErrInvalidInput, e.Key)
+		}
 		b.WriteString("export ")
 		b.WriteString(e.Key)
 		b.WriteByte('=')
 		b.WriteString(shellQuote(e.Value))
 		b.WriteByte('\n')
 	}
-	return b.String()
+	return b.String(), nil
 }
 
 func FormatGitHubEnv(entries []CIExportEntry) string {
+	out, _ := FormatGitHubEnvSafe(entries)
+	return out
+}
+
+func FormatGitHubEnvSafe(entries []CIExportEntry) (string, error) {
 	var b strings.Builder
 	for _, e := range entries {
+		if !ValidCIKeyName(e.Key) {
+			return "", fmt.Errorf("%w: invalid key name %q", ErrInvalidInput, e.Key)
+		}
 		if strings.ContainsAny(e.Value, "\r\n") {
 			delim := githubEnvDelimiter(e.Value)
 			b.WriteString(e.Key)
@@ -803,7 +892,7 @@ func FormatGitHubEnv(entries []CIExportEntry) string {
 			b.WriteByte('\n')
 		}
 	}
-	return b.String()
+	return b.String(), nil
 }
 
 func needsDotenvQuote(v string) bool {

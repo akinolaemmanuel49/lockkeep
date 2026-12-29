@@ -6,6 +6,7 @@ PERSONAL_API_PORT ?= 8000
 ORG_API_PORT ?= 8001
 PERSONAL_APP_PORT ?= 5173
 ORG_APP_PORT ?= 5174
+ADMIN_APP_PORT ?= 5175
 
 # ─── Setup ────────────────────────────────────────────────────────────────
 
@@ -33,7 +34,7 @@ install-go: ## Download Go module dependencies
 
 # ─── Start individual services ────────────────────────────────────────────
 
-.PHONY: start-personal-api start-org-api start-personal start-org start-extension
+.PHONY: start-personal-api start-org-api start-personal start-org start-admin start-extension
 
 start-personal-api: ## Start the personal vault API
 	cd $(BACKEND_DIR) && PORT=$(PERSONAL_API_PORT) go run ./cmd/personal-api
@@ -46,6 +47,9 @@ start-personal: ## Start the personal vault web app
 
 start-org: ## Start the organizations web app
 	npm run dev -w @lockkeep/org -- --port $(ORG_APP_PORT)
+
+start-admin: ## Start the platform admin web app
+	npm run dev -w @lockkeep/admin -- --port $(ADMIN_APP_PORT)
 
 start-extension: ## Start the browser extension dev build
 	npm run dev -w @lockkeep/extension
@@ -62,50 +66,56 @@ start-backend: ## Start both APIs together
 	trap 'kill $$pids 2>/dev/null || true' INT TERM EXIT; \
 	wait
 
-start-apps: ## Start both web apps together
+start-apps: ## Start all web apps together
 	@set -eu; \
 	pids=""; \
 	( npm run dev -w @lockkeep/personal -- --port $(PERSONAL_APP_PORT) ) & pids="$$pids $$!"; \
 	( npm run dev -w @lockkeep/org -- --port $(ORG_APP_PORT) ) & pids="$$pids $$!"; \
+	( npm run dev -w @lockkeep/admin -- --port $(ADMIN_APP_PORT) ) & pids="$$pids $$!"; \
 	trap 'kill $$pids 2>/dev/null || true' INT TERM EXIT; \
 	wait
 
-start: ## Start both APIs and both web apps
+start: ## Start both APIs and all web apps
 	@set -eu; \
 	pids=""; \
 	( cd $(BACKEND_DIR) && PORT=$(PERSONAL_API_PORT) go run ./cmd/personal-api ) & pids="$$pids $$!"; \
 	( cd $(BACKEND_DIR) && PORT=$(ORG_API_PORT) go run ./cmd/org-api ) & pids="$$pids $$!"; \
 	( npm run dev -w @lockkeep/personal -- --port $(PERSONAL_APP_PORT) ) & pids="$$pids $$!"; \
 	( npm run dev -w @lockkeep/org -- --port $(ORG_APP_PORT) ) & pids="$$pids $$!"; \
+	( npm run dev -w @lockkeep/admin -- --port $(ADMIN_APP_PORT) ) & pids="$$pids $$!"; \
 	trap 'kill $$pids 2>/dev/null || true' INT TERM EXIT; \
 	wait
 
-start-all: ## Start both APIs, both web apps, and the extension
+start-all: ## Start both APIs, all web apps, and the extension
 	@set -eu; \
 	pids=""; \
 	( cd $(BACKEND_DIR) && PORT=$(PERSONAL_API_PORT) go run ./cmd/personal-api ) & pids="$$pids $$!"; \
 	( cd $(BACKEND_DIR) && PORT=$(ORG_API_PORT) go run ./cmd/org-api ) & pids="$$pids $$!"; \
 	( npm run dev -w @lockkeep/personal -- --port $(PERSONAL_APP_PORT) ) & pids="$$pids $$!"; \
 	( npm run dev -w @lockkeep/org -- --port $(ORG_APP_PORT) ) & pids="$$pids $$!"; \
+	( npm run dev -w @lockkeep/admin -- --port $(ADMIN_APP_PORT) ) & pids="$$pids $$!"; \
 	( npm run dev -w @lockkeep/extension ) & pids="$$pids $$!"; \
 	trap 'kill $$pids 2>/dev/null || true' INT TERM EXIT; \
 	wait
 
 # ─── Tests ────────────────────────────────────────────────────────────────
 
-.PHONY: test test-backend test-personal-api test-org-api \
-	test-auth test-domain test-seal test-apps test-personal test-org test-extension
+.PHONY: test test-backend test-personal-api test-org-api test-admin-api \
+	test-auth test-domain test-seal test-apps test-core test-personal test-org test-admin test-extension
 
 test: test-backend test-apps ## Run every backend and frontend check
 
-test-backend: ## Run all Go tests
-	cd $(BACKEND_DIR) && go test ./...
+test-backend: ## Run all Go tests with race detector
+	cd $(BACKEND_DIR) && go test -race ./...
 
 test-personal-api: ## Run tests for the personal API packages
 	cd $(BACKEND_DIR) && go test ./internal/personal/...
 
 test-org-api: ## Run tests for the organizations API packages
 	cd $(BACKEND_DIR) && go test ./internal/org/...
+
+test-admin-api: ## Run tests for the admin handler package
+	cd $(BACKEND_DIR) && go test ./internal/admin/...
 
 test-auth: ## Run JWT authentication tests
 	cd $(BACKEND_DIR) && go test ./internal/auth
@@ -116,8 +126,11 @@ test-domain: ## Run domain model tests
 test-seal: ## Run secret sealing tests
 	cd $(BACKEND_DIR) && go test ./internal/seal
 
-test-apps: ## Type-check all npm workspaces
-	npm run typecheck
+test-apps: ## Type-check all npm workspaces and run unit tests
+	npm run typecheck && npm test
+
+test-core: ## Run @lockkeep/core unit tests
+	npm test
 
 test-personal: ## Type-check the personal web app
 	npm run typecheck -w @lockkeep/personal
@@ -125,13 +138,16 @@ test-personal: ## Type-check the personal web app
 test-org: ## Type-check the organizations web app
 	npm run typecheck -w @lockkeep/org
 
+test-admin: ## Type-check the admin web app
+	npm run typecheck -w @lockkeep/admin
+
 test-extension: ## Type-check the extension
 	npm run typecheck -w @lockkeep/extension
 
 # ─── Build and quality ────────────────────────────────────────────────────
 
 .PHONY: build build-backend build-personal-api build-org-api build-ci-cli \
-	build-apps build-personal build-org build-extension \
+	build-apps build-personal build-org build-admin build-extension \
 	fmt fmt-check vet check
 
 build: build-backend build-apps ## Build every service and app
@@ -156,6 +172,9 @@ build-personal: ## Build the personal web app
 
 build-org: ## Build the organizations web app
 	npm run build:org
+
+build-admin: ## Build the platform admin web app
+	npm run build:admin
 
 build-extension: ## Build the browser extension
 	npm run build:extension
@@ -213,7 +232,7 @@ clean-backend: ## Remove Go build artifacts
 	cd $(BACKEND_DIR) && go clean ./... && rm -f personal-api org-api lockkeep-ci
 
 clean-apps: ## Remove frontend build artifacts
-	rm -rf apps/personal/dist apps/org/dist \
+	rm -rf apps/personal/dist apps/org/dist apps/admin/dist \
 		apps/personal-extension/.output apps/personal-extension/.wxt
 
 clean-all: clean ## Remove build artifacts and node_modules

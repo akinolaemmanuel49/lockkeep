@@ -1,14 +1,13 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import {
+  AccountAuthScreen,
   Badge,
   Banner,
   Button,
   Field,
   Icon,
-  Input,
   PasswordInput,
   Spinner,
-  type IconName,
 } from "@lockkeep/ui";
 import { errorMessage } from "@lockkeep/core";
 import { useSession } from "../session";
@@ -16,205 +15,52 @@ import { useVault } from "../vault";
 import { passwordStrength } from "../itemFields";
 import { ORG_APP_URL } from "../api";
 
-function AuthAside({
-  headline,
-  sub,
-  features,
-}: {
-  headline: string;
-  sub: string;
-  features: Array<{ icon: IconName; title: string; body: string }>;
-}) {
-  return (
-    <aside className="auth-aside">
-      <div className="row">
-        <span
-          className="brand-mark"
-          style={{ background: "rgba(255,255,255,.14)", boxShadow: "none" }}
-        >
-          <Icon name="shieldCheck" size={17} />
-        </span>
-        <div>
-          <div className="brand-name">LockKeep</div>
-          <div className="brand-sub">Personal vault</div>
-        </div>
-      </div>
-      <div>
-        <p className="aside-copy">{headline}</p>
-        <p className="aside-sub">{sub}</p>
-        <div className="auth-features">
-          {features.map((f) => (
-            <div className="auth-feature" key={f.title}>
-              <span className="fi">
-                <Icon name={f.icon} size={15} />
-              </span>
-              <div>
-                <div style={{ fontWeight: 600, color: "#fff" }}>{f.title}</div>
-                <div style={{ color: "rgba(255,255,255,.62)" }}>{f.body}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="small" style={{ color: "rgba(255,255,255,.45)" }}>
-        Zero-knowledge by design · Built for the browser
-      </div>
-    </aside>
-  );
-}
-
 export function AuthScreen() {
-  const { login, register, bootError } = useSession();
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [error, setError] = useState<string | null>(bootError);
-  const [submitting, setSubmitting] = useState(false);
-
-  const onSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setSubmitting(true);
-    try {
-      if (mode === "login") {
-        await login(email.trim(), password);
-      } else {
-        await register(email.trim(), password, displayName.trim());
-      }
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const { login, loginMfa, register, bootError } = useSession();
 
   return (
-    <div className="auth-layout">
-      <AuthAside
-        headline="Every password, quietly kept."
-        sub="A vault only you can unlock — with autofill that follows you to every login page."
-        features={[
-          {
-            icon: "fingerprint",
-            title: "Zero-knowledge encryption",
-            body: "Your master key is derived on-device. We only ever store ciphertext.",
-          },
-          {
-            icon: "globe",
-            title: "Autofill everywhere",
-            body: "Save and fill credentials with the LockKeep browser extension.",
-          },
-          {
-            icon: "sparkles",
-            title: "Cards, notes & keys",
-            body: "Logins, payment cards, secure notes, identities, API and SSH keys.",
-          },
-        ]}
-      />
-      <main className="auth-main">
-        <div className="auth-card">
-          <div className="row" style={{ gap: 8 }}>
-            <span className="brand-mark">
-              <Icon name="shieldCheck" size={16} />
-            </span>
-            <div className="grow">
-              <div className="brand-name">LockKeep Personal</div>
-              <div className="brand-sub">Sign in to your vault</div>
-            </div>
-          </div>
-
-          <div className="tabs" role="tablist" style={{ width: "100%" }}>
-            <button
-              type="button"
-              role="tab"
-              className="tab"
-              aria-selected={mode === "login"}
-              style={{ flex: 1 }}
-              onClick={() => setMode("login")}
-            >
-              Sign in
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="tab"
-              aria-selected={mode === "register"}
-              style={{ flex: 1 }}
-              onClick={() => setMode("register")}
-            >
-              Create account
-            </button>
-          </div>
-
-          {error && (
-            <Banner tone="danger" icon="alert">
-              {error}
-            </Banner>
-          )}
-
-          <form className="stack" onSubmit={onSubmit}>
-            {mode === "register" && (
-              <Field label="Display name" htmlFor="name">
-                <Input
-                  id="name"
-                  autoComplete="name"
-                  placeholder="Ada Lovelace"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                />
-              </Field>
-            )}
-            <Field label="Email" htmlFor="email">
-              <Input
-                id="email"
-                type="email"
-                required
-                autoComplete="email"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </Field>
-            <Field
-              label="Account password"
-              htmlFor="password"
-              hint={
-                mode === "register"
-                  ? "At least 8 characters. Separate from your vault master password."
-                  : undefined
-              }
-            >
-              <PasswordInput
-                id="password"
-                required
-                minLength={8}
-                autoComplete={
-                  mode === "register" ? "new-password" : "current-password"
-                }
-                placeholder="••••••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </Field>
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              block
-              loading={submitting}
-            >
-              {mode === "login" ? "Sign in" : "Create account"}
-            </Button>
-          </form>
-
-          <div className="auth-alt">
-            Managing a team?{" "}
-            <a href={ORG_APP_URL}>Open LockKeep for organizations →</a>
-          </div>
+    <AccountAuthScreen
+      brandSub="Personal vault"
+      headline="Every password, quietly kept."
+      sub="A vault only you can unlock — with autofill that follows you to every login page."
+      footerNote="Zero-knowledge by design · Built for the browser"
+      asideIcon="shieldCheck"
+      cardTitle="LockKeep Personal"
+      cardSub="Sign in to your vault"
+      allowRegister
+      emailId="email"
+      passwordId="password"
+      nameId="name"
+      mfaId="mfa-code"
+      features={[
+        {
+          icon: "fingerprint",
+          title: "Zero-knowledge encryption",
+          body: "Your master key is derived on-device. We only ever store ciphertext.",
+        },
+        {
+          icon: "globe",
+          title: "Autofill everywhere",
+          body: "Save and fill credentials with the LockKeep browser extension.",
+        },
+        {
+          icon: "sparkles",
+          title: "Cards, notes & keys",
+          body: "Logins, payment cards, secure notes, identities, API and SSH keys.",
+        },
+      ]}
+      bootError={bootError}
+      formatError={errorMessage}
+      onLogin={login}
+      onLoginMfa={loginMfa}
+      onRegister={register}
+      footer={
+        <div className="auth-alt">
+          Managing a team?{" "}
+          <a href={ORG_APP_URL}>Open LockKeep for organizations →</a>
         </div>
-      </main>
-    </div>
+      }
+    />
   );
 }
 

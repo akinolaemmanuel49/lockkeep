@@ -23,6 +23,7 @@ import {
 import {
   errorMessage,
   type CreatedServiceToken,
+  type OIDCTrustPolicy,
   type Project,
   type ServiceToken,
   type SyncTarget,
@@ -40,10 +41,12 @@ export function ProjectCISection({
   const toast = useToast();
   const [tokens, setTokens] = useState<ServiceToken[]>([]);
   const [targets, setTargets] = useState<SyncTarget[]>([]);
+  const [oidcPolicies, setOidcPolicies] = useState<OIDCTrustPolicy[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
+  const [oidcModalOpen, setOidcModalOpen] = useState(false);
   const [createdToken, setCreatedToken] = useState<CreatedServiceToken | null>(
     null,
   );
@@ -59,12 +62,14 @@ export function ProjectCISection({
     setLoading(true);
     setError(null);
     try {
-      const [tokenList, targetList] = await Promise.all([
+      const [tokenList, targetList, policyList] = await Promise.all([
         clients.org.listServiceTokens(orgSlug, project.slug),
         clients.org.listSyncTargets(orgSlug, project.slug),
+        clients.org.listOIDCPolicies(orgSlug, project.slug),
       ]);
       setTokens(tokenList);
       setTargets(targetList);
+      setOidcPolicies(policyList);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -350,6 +355,70 @@ export function ProjectCISection({
           </div>
         )}
       </Card>
+
+      <Card>
+        <CardHeader
+          title="GitHub OIDC Trust Policies (Keyless CI)"
+          description="Allow GitHub Actions workflows to exchange OIDC JWTs for short-lived project CI tokens."
+          actions={
+            <Button
+              size="sm"
+              variant="primary"
+              icon="plus"
+              onClick={() => setOidcModalOpen(true)}
+            >
+              Add OIDC policy
+            </Button>
+          }
+        />
+        {oidcPolicies.length === 0 ? (
+          <EmptyState
+            icon="shieldCheck"
+            title="No OIDC trust policies"
+            description="Add a policy matching your GitHub repository to pull secrets without static service tokens."
+          />
+        ) : (
+          <div className="list">
+            {oidcPolicies.map((pol) => (
+              <div className="list-row" key={pol.id}>
+                <span className="leading">
+                  <Icon name="shieldCheck" size={15} />
+                </span>
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <div className="row wrap" style={{ gap: 6 }}>
+                    <span className="primary">{pol.name}</span>
+                    <span className="mono small muted">{pol.repository}</span>
+                    <Badge tone={pol.scope === "write" ? "warning" : "neutral"}>
+                      {pol.scope}
+                    </Badge>
+                    {pol.environment && <Badge tone="accent">{pol.environment}</Badge>}
+                    {pol.refPattern && <Badge tone="neutral">{pol.refPattern}</Badge>}
+                  </div>
+                  <div className="secondary">
+                    Audience: {pol.audience} · Max TTL: {pol.maxTtlSeconds}s
+                  </div>
+                </div>
+                <IconButton
+                  icon="trash"
+                  label="Delete OIDC policy"
+                  onClick={async () => {
+                    await clients.org.deleteOIDCPolicy(orgSlug, project.slug, pol.id);
+                    await load();
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <CreateOIDCPolicyDialog
+        open={oidcModalOpen}
+        onClose={() => setOidcModalOpen(false)}
+        orgSlug={orgSlug}
+        project={project}
+        onCreated={() => void load()}
+      />
 
       <CreateTokenDialog
         open={tokenModalOpen}
@@ -783,6 +852,166 @@ function SyncTargetDialog({
           <span className="small">Delete removed keys from GitHub</span>
         </div>
       </div>
+    </Dialog>
+  );
+}
+
+
+function CreateOIDCPolicyDialog({
+  open,
+  onClose,
+  orgSlug,
+  project,
+  onCreated,
+}: {
+  open: boolean;
+  onClose: () => void;
+  orgSlug: string;
+  project: Project;
+  onCreated: () => void;
+}) {
+  const toast = useToast();
+  const [name, setName] = useState("");
+  const [repository, setRepository] = useState("");
+  const [refPattern, setRefPattern] = useState("refs/heads/main");
+  const [environment, setEnvironment] = useState("");
+  const [audience, setAudience] = useState("lockkeep");
+  const [scope, setScope] = useState<TokenScope>("read");
+  const [prefixes, setPrefixes] = useState("");
+  const [maxTtlSeconds, setMaxTtlSeconds] = useState("900");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setName("");
+    setRepository("");
+    setRefPattern("refs/heads/main");
+    setEnvironment("");
+    setAudience("lockkeep");
+    setScope("read");
+    setPrefixes("");
+    setMaxTtlSeconds("900");
+    setError(null);
+  }, [open]);
+
+  const submit = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      await clients.org.createOIDCPolicy(orgSlug, project.slug, {
+        name: name.trim(),
+        repository: repository.trim(),
+        refPattern: refPattern.trim() || undefined,
+        environment: environment.trim() || undefined,
+        audience: audience.trim() || "lockkeep",
+        scope,
+        pathPrefixes: prefixes
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        maxTtlSeconds: Number(maxTtlSeconds) || 900,
+      });
+      toast.push({ title: "OIDC trust policy added", variant: "success" });
+      onCreated();
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      wide
+      title="Add GitHub OIDC Trust Policy"
+      description="Exchange GitHub Actions OIDC JWTs for short-lived LockKeep tokens."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            loading={busy}
+            disabled={!name.trim() || !repository.trim()}
+            onClick={() => void submit()}
+          >
+            Create policy
+          </Button>
+        </>
+      }
+    >
+      {error && (
+        <Banner tone="danger" icon="alert">
+          {error}
+        </Banner>
+      )}
+      <div className="row wrap">
+        <Field label="Policy name">
+          <Input
+            placeholder="prod-deploy"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
+        <Field label="GitHub repository (owner/repo)">
+          <Input
+            placeholder="acme/web-app"
+            value={repository}
+            onChange={(e) => setRepository(e.target.value)}
+          />
+        </Field>
+      </div>
+      <div className="row wrap">
+        <Field label="Ref pattern (optional)" hint="Supports trailing * wildcard">
+          <Input
+            placeholder="refs/heads/main"
+            value={refPattern}
+            onChange={(e) => setRefPattern(e.target.value)}
+          />
+        </Field>
+        <Field label="Environment (optional)">
+          <Input
+            placeholder="production"
+            value={environment}
+            onChange={(e) => setEnvironment(e.target.value)}
+          />
+        </Field>
+      </div>
+      <div className="row wrap">
+        <Field label="Audience">
+          <Input
+            value={audience}
+            onChange={(e) => setAudience(e.target.value)}
+          />
+        </Field>
+        <Field label="Scope">
+          <Select value={scope} onChange={(e) => setScope(e.target.value as TokenScope)}>
+            <option value="read">read</option>
+            <option value="write">write</option>
+          </Select>
+        </Field>
+        <Field label="Max TTL (seconds)">
+          <Input
+            type="number"
+            min={60}
+            max={3600}
+            value={maxTtlSeconds}
+            onChange={(e) => setMaxTtlSeconds(e.target.value)}
+          />
+        </Field>
+      </div>
+      <Field label="Path prefixes (optional, comma-separated)">
+        <Input
+          placeholder="prod, shared"
+          value={prefixes}
+          onChange={(e) => setPrefixes(e.target.value)}
+        />
+      </Field>
     </Dialog>
   );
 }

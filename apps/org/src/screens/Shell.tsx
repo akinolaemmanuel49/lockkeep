@@ -1,19 +1,22 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   Avatar,
   Badge,
+  Banner,
   Button,
+  CornerToggle,
   Icon,
   IconButton,
   Menu,
   ThemeToggle,
+  useToast,
   type IconName,
 } from "@lockkeep/ui";
-import { canManageMembers } from "@lockkeep/core";
+import { canManageMembers, errorMessage, type PendingInvite } from "@lockkeep/core";
 import { useOrgs } from "../orgs";
 import { useSession } from "../session";
 import { RoleBadge } from "../roles";
-import { PERSONAL_APP_URL } from "../api";
+import { clients, PERSONAL_APP_URL } from "../api";
 
 export type OrgView = "projects" | "members" | "audit" | "settings";
 
@@ -33,9 +36,63 @@ export function Shell({
   onNavigate: (view: OrgView) => void;
   children: ReactNode;
 }) {
-  const { current, orgs, role, selectOrg } = useOrgs();
+  const { current, orgs, role, selectOrg, refresh } = useOrgs();
   const { profile, logout } = useSession();
+  const toast = useToast();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("lockkeep.org.sidebarCollapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("lockkeep.org.sidebarCollapsed", next ? "1" : "0");
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  };
+  const [urlInviteToken, setUrlInviteToken] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("invite");
+  });
+
+  useEffect(() => {
+    void clients.org
+      .listPendingInvites()
+      .then(setPendingInvites)
+      .catch(() => undefined);
+  }, []);
+
+  const acceptUrlInvite = async () => {
+    if (!urlInviteToken) return;
+    try {
+      const summary = await clients.org.acceptInvite(urlInviteToken);
+      toast.push({
+        title: "Joined organization",
+        description: summary.organization.name,
+        variant: "success",
+      });
+      setUrlInviteToken(null);
+      window.history.replaceState({}, "", window.location.pathname);
+      await refresh();
+      selectOrg(summary.organization.slug);
+    } catch (err) {
+      toast.push({
+        title: "Could not accept invite",
+        description: errorMessage(err),
+        variant: "error",
+      });
+    }
+  };
 
   const orgName = current?.organization.name ?? "Organizations";
   const orgSlug = current?.organization.slug ?? "";
@@ -47,15 +104,27 @@ export function Shell({
 
   return (
     <div className="app">
-      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
+      <aside className={`sidebar ${sidebarOpen ? "open" : ""} ${sidebarCollapsed ? "collapsed" : ""}`}>
         <div className="brand">
           <span className="brand-mark">
             <Icon name="building" size={16} />
           </span>
-          <div className="grow">
+          <div className="grow brand-text">
             <div className="brand-name">LockKeep</div>
             <div className="brand-sub">For organizations</div>
           </div>
+          <IconButton
+            icon={sidebarCollapsed ? "chevronRight" : "chevronLeft"}
+            label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="desktop-only"
+            onClick={toggleSidebarCollapsed}
+          />
+          <IconButton
+            icon="x"
+            label="Close navigation"
+            className="mobile-only"
+            onClick={() => setSidebarOpen(false)}
+          />
         </div>
 
         <OrgSwitcher
@@ -80,6 +149,7 @@ export function Shell({
               key={item.id}
               type="button"
               className="nav-item"
+              title={item.label}
               aria-current={view === item.id ? "page" : undefined}
               onClick={() => {
                 onNavigate(item.id);
@@ -87,7 +157,7 @@ export function Shell({
               }}
             >
               <Icon name={item.icon} size={16} />
-              {item.label}
+              <span className="nav-item-label">{item.label}</span>
             </button>
           ))}
         </nav>
@@ -97,7 +167,7 @@ export function Shell({
         <div className="sidebar-footer">
           <div className="row" style={{ padding: "4px 6px 8px" }}>
             <Avatar name={profile?.displayName ?? "?"} src={profile?.avatarUrl} />
-            <div className="grow truncate">
+            <div className="grow truncate sidebar-footer-text">
               <div className="small" style={{ fontWeight: 600 }}>
                 {profile?.displayName}
               </div>
@@ -128,33 +198,77 @@ export function Shell({
           <IconButton
             icon="menu"
             label="Open navigation"
+            className="mobile-only"
             onClick={() => setSidebarOpen((v) => !v)}
           />
           <div className="row grow" style={{ minWidth: 0 }}>
-            <span className="small muted">Organizations</span>
-            <Icon name="chevronRight" size={13} style={{ color: "var(--text-subtle)" }} />
-            <span className="small" style={{ fontWeight: 600 }}>
+            <span className="small muted hide-mobile">Organizations</span>
+            <Icon name="chevronRight" size={13} className="hide-mobile" style={{ color: "var(--text-subtle)" }} />
+            <span className="small truncate" style={{ fontWeight: 600 }}>
               {orgName}
             </span>
           </div>
+          <CornerToggle />
           <ThemeToggle />
-          <Button
-            size="sm"
-            icon="shieldCheck"
-            onClick={() => window.open(PERSONAL_APP_URL, "_blank", "noopener")}
-          >
-            Personal vault
-          </Button>
+          <span className="hide-mobile">
+            <Button
+              size="sm"
+              icon="shieldCheck"
+              onClick={() => window.open(PERSONAL_APP_URL, "_blank", "noopener")}
+            >
+              Personal vault
+            </Button>
+          </span>
         </header>
-        <div className="page">{children}</div>
+        <div className="page">
+          {urlInviteToken && (
+            <div style={{ marginBottom: 14 }}>
+              <Banner tone="accent" icon="users">
+                <div className="row wrap" style={{ gap: 8 }}>
+                  <span className="grow">
+                    You have an organization invitation link. Accept to join?
+                  </span>
+                  <Button size="sm" variant="primary" onClick={() => void acceptUrlInvite()}>
+                    Accept invite
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setUrlInviteToken(null);
+                      window.history.replaceState({}, "", window.location.pathname);
+                    }}
+                  >
+                    Dismiss
+                  </Button>
+                </div>
+              </Banner>
+            </div>
+          )}
+          {pendingInvites.length > 0 && (
+            <div style={{ marginBottom: 14 }}>
+              <Banner tone="accent" icon="users">
+                You have {pendingInvites.length} pending organization{" "}
+                {pendingInvites.length === 1 ? "invitation" : "invitations"}:{" "}
+                {pendingInvites.map((i) => `${i.orgName} (${i.role})`).join(", ")}.
+                Ask an admin for the invite link to accept.
+              </Banner>
+            </div>
+          )}
+          {children}
+        </div>
       </div>
 
       {sidebarOpen && (
-        <div
+        <button
+          type="button"
+          aria-label="Close sidebar"
           onClick={() => setSidebarOpen(false)}
           style={{
             position: "fixed",
             inset: 0,
+            border: 0,
+            padding: 0,
             background: "rgba(10,12,20,.4)",
             zIndex: 90,
           }}
@@ -185,6 +299,48 @@ function OrgSwitcher({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [panelStyle, setPanelStyle] = useState<CSSProperties>({
+    position: "fixed",
+    visibility: "hidden",
+  });
+
+  const updatePosition = useCallback(() => {
+    const trigger = ref.current;
+    const panel = panelRef.current;
+    if (!trigger || !panel) return;
+    const rect = trigger.getBoundingClientRect();
+    const pad = 8;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.max(rect.width, 220);
+    const left = Math.max(pad, Math.min(rect.left, Math.max(pad, vw - width - pad)));
+    const ph = panel.offsetHeight || 200;
+    const spaceBelow = vh - rect.bottom - pad;
+    const spaceAbove = rect.top - pad;
+    let top = rect.bottom + 6;
+    if (spaceBelow < ph + 6 && spaceAbove > spaceBelow) {
+      top = Math.max(pad, rect.top - 6 - ph);
+    } else {
+      top = Math.max(pad, Math.min(top, Math.max(pad, vh - ph - pad)));
+    }
+    setPanelStyle({
+      position: "fixed",
+      left,
+      top,
+      width,
+      right: "auto",
+      maxHeight: Math.min(300, Math.max(120, vh - pad * 2)),
+      overflowY: "auto",
+      zIndex: 120,
+      visibility: "visible",
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+  }, [open, updatePosition]);
 
   useEffect(() => {
     if (!open) return;
@@ -194,25 +350,31 @@ function OrgSwitcher({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
+    const onReposition = () => updatePosition();
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onReposition);
+    window.addEventListener("scroll", onReposition, true);
     return () => {
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onReposition);
+      window.removeEventListener("scroll", onReposition, true);
     };
-  }, [open]);
+  }, [open, updatePosition]);
 
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button
         type="button"
         className="org-switcher"
+        title={`Switch organization (${orgName})`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
         <span className="org-badge">{initials || "O"}</span>
-        <span className="grow" style={{ minWidth: 0 }}>
+        <span className="grow org-switcher-text" style={{ minWidth: 0 }}>
           <span className="brand-name truncate" style={{ display: "block" }}>
             {orgName}
           </span>
@@ -221,13 +383,14 @@ function OrgSwitcher({
           </span>
         </span>
         <RoleBadge role={role} />
-        <Icon name="chevronDown" size={14} style={{ color: "var(--text-subtle)" }} />
+        <Icon name="chevronDown" size={14} className="org-switcher-chevron" style={{ color: "var(--text-subtle)" }} />
       </button>
       {open && (
         <div
+          ref={panelRef}
           className="menu-panel"
           role="menu"
-          style={{ left: 0, right: 0, top: "calc(100% + 6px)", maxHeight: 300, overflowY: "auto" }}
+          style={panelStyle}
         >
           {orgs.map((o) => (
             <button

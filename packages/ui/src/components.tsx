@@ -1,8 +1,11 @@
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type CSSProperties,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -417,6 +420,51 @@ export function Menu({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [panelStyle, setPanelStyle] = useState<CSSProperties>({
+    position: "fixed",
+    visibility: "hidden",
+  });
+
+  const updatePosition = useCallback(() => {
+    const trigger = ref.current;
+    const panel = panelRef.current;
+    if (!trigger || !panel) return;
+    const rect = trigger.getBoundingClientRect();
+    const pad = 8;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const pw = panel.offsetWidth || 190;
+    const ph = panel.offsetHeight || 160;
+
+    let left = align === "left" ? rect.left : rect.right - pw;
+    left = Math.max(pad, Math.min(left, Math.max(pad, vw - pw - pad)));
+
+    const spaceBelow = vh - rect.bottom - pad;
+    const spaceAbove = rect.top - pad;
+    let top = rect.bottom + 6;
+    if (spaceBelow < ph + 6 && spaceAbove > spaceBelow) {
+      top = Math.max(pad, rect.top - 6 - ph);
+    } else {
+      top = Math.max(pad, Math.min(top, Math.max(pad, vh - ph - pad)));
+    }
+
+    setPanelStyle({
+      position: "fixed",
+      left,
+      top,
+      right: "auto",
+      maxHeight: Math.max(120, vh - pad * 2),
+      overflowY: "auto",
+      zIndex: 120,
+      visibility: "visible",
+    });
+  }, [align]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+  }, [open, updatePosition]);
 
   useEffect(() => {
     if (!open) return;
@@ -428,13 +476,18 @@ export function Menu({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
+    const onReposition = () => updatePosition();
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onReposition);
+    window.addEventListener("scroll", onReposition, true);
     return () => {
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onReposition);
+      window.removeEventListener("scroll", onReposition, true);
     };
-  }, [open]);
+  }, [open, updatePosition]);
 
   return (
     <div className="menu" ref={ref}>
@@ -447,9 +500,10 @@ export function Menu({
       />
       {open && (
         <div
+          ref={panelRef}
           className="menu-panel"
           role="menu"
-          style={align === "left" ? { left: 0, right: "auto" } : undefined}
+          style={panelStyle}
         >
           {items.map((item, i) =>
             item === "separator" ? (
@@ -523,6 +577,7 @@ export function CopyButton({
       variant="ghost"
       size={size}
       icon={copied ? "check" : "copy"}
+      style={label ? { minWidth: 82 } : undefined}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(value);

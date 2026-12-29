@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   CopyButton,
+  CornerToggle,
   Dialog,
   EmptyState,
   Icon,
@@ -17,8 +18,10 @@ import {
   type IconName,
 } from "@lockkeep/ui";
 import {
+  analyzePasswordHealth,
   errorMessage,
   type DecryptedItem,
+  type PasswordHealthReport,
   type VaultItemType,
 } from "@lockkeep/core";
 import { useSession } from "../session";
@@ -38,6 +41,7 @@ type Filter =
   | { kind: "all" }
   | { kind: "favorites" }
   | { kind: "archive" }
+  | { kind: "health" }
   | { kind: "type"; type: VaultItemType };
 
 function filterTitle(filter: Filter): string {
@@ -48,6 +52,8 @@ function filterTitle(filter: Filter): string {
       return "Favorites";
     case "archive":
       return "Archive";
+    case "health":
+      return "Password health";
     case "type":
       return typeLabel(filter.type);
   }
@@ -64,8 +70,28 @@ export function VaultScreen() {
   const [editing, setEditing] = useState<DecryptedItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [mobilePane, setMobilePane] = useState<"list" | "detail">("list");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("lockkeep.personal.sidebarCollapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [pendingDelete, setPendingDelete] = useState<DecryptedItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("lockkeep.personal.sidebarCollapsed", next ? "1" : "0");
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  };
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -121,6 +147,11 @@ export function VaultScreen() {
     }
     return { byType, favorites, archived, all: vault.items.length - archived };
   }, [vault.items]);
+
+  const healthReport = useMemo(
+    () => analyzePasswordHealth(vault.items),
+    [vault.items],
+  );
 
   const openNew = () => {
     setEditing(null);
@@ -180,15 +211,27 @@ export function VaultScreen() {
 
   return (
     <div className="app">
-      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
+      <aside className={`sidebar ${sidebarOpen ? "open" : ""} ${sidebarCollapsed ? "collapsed" : ""}`}>
         <div className="brand">
           <span className="brand-mark">
             <Icon name="shieldCheck" size={16} />
           </span>
-          <div className="grow">
+          <div className="grow brand-text">
             <div className="brand-name">LockKeep</div>
             <div className="brand-sub">Personal vault</div>
           </div>
+          <IconButton
+            icon={sidebarCollapsed ? "chevronRight" : "chevronLeft"}
+            label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="desktop-only"
+            onClick={toggleSidebarCollapsed}
+          />
+          <IconButton
+            icon="x"
+            label="Close navigation"
+            className="mobile-only"
+            onClick={() => setSidebarOpen(false)}
+          />
         </div>
 
         <nav className="stack" style={{ gap: 2 }}>
@@ -197,16 +240,18 @@ export function VaultScreen() {
               key={item.key}
               type="button"
               className="nav-item"
+              title={item.label}
               aria-current={
                 filter.kind === item.filter.kind ? "page" : undefined
               }
               onClick={() => {
                 setFilter(item.filter);
+                setMobilePane("list");
                 setSidebarOpen(false);
               }}
             >
               <Icon name={item.icon} size={16} />
-              {item.label}
+              <span className="nav-item-label">{item.label}</span>
               {item.count ? <span className="count">{item.count}</span> : null}
             </button>
           ))}
@@ -219,6 +264,7 @@ export function VaultScreen() {
               key={t.type}
               type="button"
               className="nav-item"
+              title={t.label}
               aria-current={
                 filter.kind === "type" && filter.type === t.type
                   ? "page"
@@ -226,11 +272,12 @@ export function VaultScreen() {
               }
               onClick={() => {
                 setFilter({ kind: "type", type: t.type });
+                setMobilePane("list");
                 setSidebarOpen(false);
               }}
             >
               <Icon name={t.icon} size={16} />
-              {t.label}
+              <span className="nav-item-label">{t.label}</span>
               {counts.byType.get(t.type) ? (
                 <span className="count">{counts.byType.get(t.type)}</span>
               ) : null}
@@ -243,21 +290,41 @@ export function VaultScreen() {
         <button
           type="button"
           className="nav-item"
+          title="Password health"
+          aria-current={filter.kind === "health" ? "page" : undefined}
+          onClick={() => {
+            setFilter({ kind: "health" });
+            setMobilePane("list");
+            setSidebarOpen(false);
+          }}
+        >
+          <Icon name="shieldCheck" size={16} />
+          <span className="nav-item-label">Password health</span>
+          {healthReport.totalLogins > 0 ? (
+            <span className="count">{healthReport.score}%</span>
+          ) : null}
+        </button>
+
+        <button
+          type="button"
+          className="nav-item"
+          title="Archive"
           aria-current={filter.kind === "archive" ? "page" : undefined}
           onClick={() => {
             setFilter({ kind: "archive" });
+            setMobilePane("list");
             setSidebarOpen(false);
           }}
         >
           <Icon name="archive" size={16} />
-          Archive
+          <span className="nav-item-label">Archive</span>
           {counts.archived ? <span className="count">{counts.archived}</span> : null}
         </button>
 
         <div className="sidebar-footer">
           <div className="row" style={{ padding: "4px 6px 8px" }}>
             <Avatar name={profile?.displayName ?? "?"} src={profile?.avatarUrl} />
-            <div className="grow truncate">
+            <div className="grow truncate sidebar-footer-text">
               <div className="small" style={{ fontWeight: 600 }}>
                 {profile?.displayName}
               </div>
@@ -288,11 +355,10 @@ export function VaultScreen() {
           <IconButton
             icon="menu"
             label="Open navigation"
-            className="hide-mobile"
-            style={{ display: "none" }}
+            className="mobile-only"
             onClick={() => setSidebarOpen((v) => !v)}
           />
-          <div style={{ position: "relative", flex: "0 1 360px" }}>
+          <div style={{ position: "relative", flex: "1 1 140px", maxWidth: 360, minWidth: 0 }}>
             <Icon
               name="search"
               size={15}
@@ -312,15 +378,27 @@ export function VaultScreen() {
               aria-label="Search vault"
             />
           </div>
-          <div className="spacer" />
+          <div className="spacer desktop-only" />
+          <CornerToggle />
           <ThemeToggleButton />
           <Button variant="primary" icon="plus" onClick={openNew}>
-            New item
+            <span className="hide-mobile">New item</span>
           </Button>
         </header>
 
-        <div className="vault-shell">
-          <section className="vault-list-pane">
+        <div className="vault-shell" data-mobile-view={mobilePane}>
+          {filter.kind === "health" ? (
+            <section className="vault-detail" style={{ gridColumn: "1 / -1" }}>
+              <PasswordHealthView
+                report={healthReport}
+                onSelect={(item) => {
+                  openEdit(item);
+                }}
+              />
+            </section>
+          ) : (
+            <>
+              <section className="vault-list-pane">
             <div className="vault-toolbar">
               <div className="row">
                 <div className="grow">
@@ -366,7 +444,10 @@ export function VaultScreen() {
                       type="button"
                       className="list-row"
                       aria-selected={selected?.id === item.id}
-                      onClick={() => setSelectedId(item.id)}
+                      onClick={() => {
+                        setSelectedId(item.id);
+                        setMobilePane("detail");
+                      }}
                     >
                       <span className={`type-dot type-${item.type}`} />
                       <span className="grow" style={{ minWidth: 0 }}>
@@ -390,6 +471,16 @@ export function VaultScreen() {
           </section>
 
           <section className="vault-detail">
+            <div className="mobile-only" style={{ marginBottom: 12 }}>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="chevronLeft"
+                onClick={() => setMobilePane("list")}
+              >
+                All items
+              </Button>
+            </div>
             {selected ? (
               <ItemDetail
                 key={selected.id}
@@ -412,12 +503,15 @@ export function VaultScreen() {
               />
             )}
           </section>
+            </>
+          )}
         </div>
       </div>
 
       <ItemEditorDialog
         open={editorOpen}
         editing={editing}
+        defaultType={filter.kind === "type" ? filter.type : "login"}
         onClose={() => setEditorOpen(false)}
       />
       <SettingsDialog
@@ -696,6 +790,20 @@ function Info({
   );
 }
 
+function scheduleClipboardClear(copiedValue: string, onCleared?: () => void) {
+  if (!copiedValue) return;
+  window.setTimeout(() => {
+    void navigator.clipboard
+      ?.readText?.()
+      .then((cur) => {
+        if (cur === copiedValue) {
+          return navigator.clipboard.writeText("").then(() => onCleared?.());
+        }
+      })
+      .catch(() => undefined);
+  }, 30_000);
+}
+
 function SecretRow({
   label,
   value,
@@ -706,6 +814,7 @@ function SecretRow({
   lines?: boolean;
 }) {
   const [visible, setVisible] = useState(false);
+  const toast = useToast();
   const masked = lines
     ? "•".repeat(Math.min(value.length, 48))
     : "•".repeat(Math.min(value.length, 24));
@@ -728,7 +837,27 @@ function SecretRow({
           label={visible ? `Hide ${label}` : `Reveal ${label}`}
           onClick={() => setVisible((v) => !v)}
         />
-        <CopyButton value={value} />
+        <Button
+          size="sm"
+          variant="ghost"
+          icon="copy"
+          disabled={!value}
+          onClick={() => {
+            void navigator.clipboard
+              .writeText(value)
+              .then(() => {
+                toast.push({
+                  title: `${label} copied`,
+                  description: "Clipboard will clear in 30s.",
+                  variant: "success",
+                });
+                scheduleClipboardClear(value);
+              })
+              .catch(() => undefined);
+          }}
+        >
+          Copy
+        </Button>
       </div>
     </div>
   );
@@ -840,4 +969,111 @@ async function generateTOTP(secret: string, period: number): Promise<string> {
     ((sig[offset + 2] as number) << 8) |
     (sig[offset + 3] as number);
   return String(binary % 1_000_000).padStart(6, "0");
+}
+
+function PasswordHealthView({
+  report,
+  onSelect,
+}: {
+  report: PasswordHealthReport;
+  onSelect: (item: DecryptedItem) => void;
+}) {
+  const scoreTone =
+    report.score >= 80 ? "success" : report.score >= 50 ? "warning" : "danger";
+
+  return (
+    <div className="stack-lg" style={{ maxWidth: 760 }}>
+      <div className="row">
+        <div className="grow">
+          <div className="title-xl">Password health</div>
+          <div className="small muted">
+            Computed locally on your device across {report.totalLogins} active{" "}
+            {report.totalLogins === 1 ? "login" : "logins"}.
+          </div>
+        </div>
+        <Badge tone={scoreTone}>{report.score}% score</Badge>
+      </div>
+
+      {report.totalLogins === 0 ? (
+        <EmptyState
+          icon="shieldCheck"
+          title="No logins to audit yet"
+          description="Add login items to see password strength, reuse, and 2FA coverage."
+        />
+      ) : (
+        <>
+          <Card>
+            <div className="card-body stack">
+              <div className="title-md">
+                Weak passwords ({report.weak.length})
+              </div>
+              {report.weak.length === 0 ? (
+                <div className="small subtle">No weak passwords detected.</div>
+              ) : (
+                report.weak.map(({ item, reason }) => (
+                  <div className="row" key={item.id}>
+                    <div className="grow">
+                      <div style={{ fontWeight: 600 }}>{item.name}</div>
+                      <div className="small subtle">{reason}</div>
+                    </div>
+                    <Button size="sm" onClick={() => onSelect(item)}>
+                      Update
+                    </Button>
+                  </div>
+                ))
+              )}
+            </div>
+          </Card>
+
+          <Card>
+            <div className="card-body stack">
+              <div className="title-md">
+                Reused passwords ({report.reused.length} groups)
+              </div>
+              {report.reused.length === 0 ? (
+                <div className="small subtle">Every login uses a unique password.</div>
+              ) : (
+                report.reused.map((group, idx) => {
+                  const first = group.items[0];
+                  return (
+                    <div className="row wrap" key={idx}>
+                      <span className="small grow">
+                        Shared across:{" "}
+                        {group.items.map((i) => i.name).join(", ")}
+                      </span>
+                      {first && (
+                        <Button size="sm" onClick={() => onSelect(first)}>
+                          Rotate
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </Card>
+
+          <Card>
+            <div className="card-body stack">
+              <div className="title-md">
+                Missing TOTP 2FA ({report.missingTotp.length})
+              </div>
+              {report.missingTotp.length === 0 ? (
+                <div className="small subtle">All logins have TOTP configured.</div>
+              ) : (
+                report.missingTotp.slice(0, 10).map((item) => (
+                  <div className="row" key={item.id}>
+                    <div className="grow small">{item.name}</div>
+                    <Button size="sm" variant="ghost" onClick={() => onSelect(item)}>
+                      Add TOTP
+                    </Button>
+                  </div>
+                ))
+              )}
+            </div>
+          </Card>
+        </>
+      )}
+    </div>
+  );
 }

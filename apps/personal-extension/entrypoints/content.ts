@@ -170,6 +170,11 @@ const DROPDOWN_CSS = `
     overflow-y: auto;
     z-index: 2147483647;
   }
+  .lk-menu[data-corners="sharp"],
+  .lk-menu[data-corners="sharp"] .lk-item,
+  .lk-menu[data-corners="sharp"] .lk-dot {
+    border-radius: 0px;
+  }
   .lk-header {
     display: flex;
     align-items: center;
@@ -237,7 +242,12 @@ const DROPDOWN_CSS = `
       border-color: #334155;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
     }
-    .lk-header {
+    .lk-menu[data-corners="sharp"],
+  .lk-menu[data-corners="sharp"] .lk-item,
+  .lk-menu[data-corners="sharp"] .lk-dot {
+    border-radius: 0px;
+  }
+  .lk-header {
       color: #94a3b8;
     }
     .lk-item:hover,
@@ -262,6 +272,27 @@ function createAutofillController() {
   let selectedIndex = 0;
   let lockedNotice = false;
   let requestSeq = 0;
+  let cornerStyle: "rounded" | "sharp" = "rounded";
+
+  try {
+    void browser.storage?.local
+      ?.get("lockkeep.corners")
+      .then((res) => {
+        if (res && res["lockkeep.corners"] === "sharp") {
+          cornerStyle = "sharp";
+          if (menu) menu.dataset.corners = "sharp";
+        }
+      })
+      .catch(() => undefined);
+    browser.storage?.onChanged?.addListener((changes, areaName) => {
+      if (areaName !== "local" || !changes["lockkeep.corners"]) return;
+      cornerStyle =
+        changes["lockkeep.corners"].newValue === "sharp" ? "sharp" : "rounded";
+      if (menu) menu.dataset.corners = cornerStyle;
+    });
+  } catch {
+    // Ignore storage listener errors in restricted contexts.
+  }
 
   function ensureUI(): HTMLDivElement {
     if (menu && host && host.isConnected) return menu;
@@ -269,12 +300,13 @@ function createAutofillController() {
     host.setAttribute("data-lockkeep-autofill", "");
     host.style.cssText =
       "position:fixed;z-index:2147483647;top:0;left:0;width:0;height:0;pointer-events:none;";
-    shadow = host.attachShadow({ mode: "open" });
+    shadow = host.attachShadow({ mode: "closed" });
 
     const style = document.createElement("style");
     style.textContent = DROPDOWN_CSS;
     menu = document.createElement("div");
     menu.className = "lk-menu";
+    menu.dataset.corners = cornerStyle;
     menu.setAttribute("role", "listbox");
     menu.hidden = true;
     menu.addEventListener("mousedown", (e) => {
@@ -395,6 +427,7 @@ function createAutofillController() {
         updateActiveHighlight();
       });
       btn.addEventListener("mousedown", (e) => {
+        if (!e.isTrusted) return;
         e.preventDefault();
         e.stopPropagation();
         void selectCandidate(candidate);

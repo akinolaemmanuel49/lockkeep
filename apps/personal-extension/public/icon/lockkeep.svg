@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="lk-bg" x1="16" y1="8" x2="112" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6868e8" />
+      <stop offset="55%" stop-color="#5b5bd6" />
+      <stop offset="100%" stop-color="#333399" />
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#lk-bg)" />
+  <path
+    d="M64 25L32 37.8V61.2C32 81.3 45.6 98.8 64 106C82.4 98.8 96 81.3 96 61.2V37.8L64 25Z"
+    stroke="#ffffff"
+    stroke-width="7.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="64" cy="59" r="9.2" stroke="#ffffff" stroke-width="7" />
+  <path d="M64 68.5V82.5" stroke="#ffffff" stroke-width="7.5" stroke-linecap="round" />
+</svg>
