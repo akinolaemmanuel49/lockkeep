@@ -1,4 +1,8 @@
-import type { AutofillCandidate, RuntimeMessage } from "../lib/messages";
+import type {
+  AutofillCandidate,
+  DockSide,
+  RuntimeMessage,
+} from "../lib/messages";
 
 function isVisibleInput(input: HTMLInputElement): boolean {
   if (input.disabled || input.readOnly) return false;
@@ -170,6 +174,11 @@ const DROPDOWN_CSS = `
     overflow-y: auto;
     z-index: 2147483647;
   }
+  .lk-menu[data-corners="sharp"],
+  .lk-menu[data-corners="sharp"] .lk-item,
+  .lk-menu[data-corners="sharp"] .lk-dot {
+    border-radius: 0px;
+  }
   .lk-header {
     display: flex;
     align-items: center;
@@ -237,7 +246,12 @@ const DROPDOWN_CSS = `
       border-color: #334155;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
     }
-    .lk-header {
+    .lk-menu[data-corners="sharp"],
+  .lk-menu[data-corners="sharp"] .lk-item,
+  .lk-menu[data-corners="sharp"] .lk-dot {
+    border-radius: 0px;
+  }
+  .lk-header {
       color: #94a3b8;
     }
     .lk-item:hover,
@@ -262,6 +276,27 @@ function createAutofillController() {
   let selectedIndex = 0;
   let lockedNotice = false;
   let requestSeq = 0;
+  let cornerStyle: "rounded" | "sharp" = "rounded";
+
+  try {
+    void browser.storage?.local
+      ?.get("lockkeep.corners")
+      .then((res) => {
+        if (res && res["lockkeep.corners"] === "sharp") {
+          cornerStyle = "sharp";
+          if (menu) menu.dataset.corners = "sharp";
+        }
+      })
+      .catch(() => undefined);
+    browser.storage?.onChanged?.addListener((changes, areaName) => {
+      if (areaName !== "local" || !changes["lockkeep.corners"]) return;
+      cornerStyle =
+        changes["lockkeep.corners"].newValue === "sharp" ? "sharp" : "rounded";
+      if (menu) menu.dataset.corners = cornerStyle;
+    });
+  } catch {
+    // Ignore storage listener errors in restricted contexts.
+  }
 
   function ensureUI(): HTMLDivElement {
     if (menu && host && host.isConnected) return menu;
@@ -275,6 +310,7 @@ function createAutofillController() {
     style.textContent = DROPDOWN_CSS;
     menu = document.createElement("div");
     menu.className = "lk-menu";
+    menu.dataset.corners = cornerStyle;
     menu.setAttribute("role", "listbox");
     menu.hidden = true;
     menu.addEventListener("mousedown", (e) => {
@@ -522,11 +558,117 @@ function createAutofillController() {
   window.addEventListener("resize", positionMenu);
 }
 
+const SIDEBAR_CSS = `
+  :host {
+    all: initial;
+  }
+  .lk-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    width: 390px;
+    max-width: 92vw;
+    z-index: 2147483647;
+    background: #ffffff;
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .lk-sidebar[data-side="right"] {
+    right: 0;
+    left: auto;
+    border-left: 1px solid #e2e8f0;
+    box-shadow: -8px 0 30px rgba(15, 23, 42, 0.22);
+  }
+  .lk-sidebar[data-side="left"] {
+    left: 0;
+    right: auto;
+    border-right: 1px solid #e2e8f0;
+    box-shadow: 8px 0 30px rgba(15, 23, 42, 0.22);
+  }
+  .lk-sidebar-frame {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+    flex: 1;
+  }
+  @media (prefers-color-scheme: dark) {
+    .lk-sidebar {
+      background: #0c0c11;
+    }
+    .lk-sidebar[data-side="right"] {
+      border-left-color: #262631;
+      box-shadow: -8px 0 34px rgba(0, 0, 0, 0.55);
+    }
+    .lk-sidebar[data-side="left"] {
+      border-right-color: #262631;
+      box-shadow: 8px 0 34px rgba(0, 0, 0, 0.55);
+    }
+  }
+`;
+
+function createSidebarController() {
+  let host: HTMLDivElement | null = null;
+  let panel: HTMLDivElement | null = null;
+  let frame: HTMLIFrameElement | null = null;
+
+  function open(dockSide: DockSide): void {
+    if (host && host.isConnected && panel) {
+      panel.dataset.side = dockSide;
+      return;
+    }
+    host = document.createElement("div");
+    host.setAttribute("data-lockkeep-sidebar", "");
+    host.style.cssText =
+      "position:fixed;z-index:2147483647;top:0;left:0;width:0;height:0;pointer-events:none;";
+    const shadow = host.attachShadow({ mode: "closed" });
+
+    const style = document.createElement("style");
+    style.textContent = SIDEBAR_CSS;
+
+    panel = document.createElement("div");
+    panel.className = "lk-sidebar";
+    panel.dataset.side = dockSide;
+
+    frame = document.createElement("iframe");
+    frame.className = "lk-sidebar-frame";
+    frame.src = browser.runtime.getURL(
+      `/popup.html?surface=docked&side=${dockSide}`,
+    );
+    frame.title = "LockKeep Personal Vault";
+
+    panel.appendChild(frame);
+    shadow.append(style, panel);
+    (document.documentElement || document.body).appendChild(host);
+  }
+
+  function close(): void {
+    if (host) {
+      host.remove();
+    }
+    host = null;
+    panel = null;
+    frame = null;
+  }
+
+  function toggle(dockSide: DockSide): void {
+    if (host && host.isConnected) {
+      close();
+    } else {
+      open(dockSide);
+    }
+  }
+
+  return { open, close, toggle };
+}
+
 export default defineContentScript({
   matches: ["http://*/*", "https://*/*"],
   runAt: "document_idle",
   main() {
     createAutofillController();
+    const sidebar = createSidebarController();
 
     browser.runtime.onMessage.addListener(
       (message: RuntimeMessage, _sender, sendResponse) => {
@@ -536,6 +678,21 @@ export default defineContentScript({
         }
         if (message?.type === "LK_FILL") {
           sendResponse({ ok: fillCredentials(message.username, message.password) });
+          return false;
+        }
+        if (message?.type === "LK_OPEN_SIDEBAR") {
+          sidebar.open(message.dockSide);
+          sendResponse({ ok: true });
+          return false;
+        }
+        if (message?.type === "LK_TOGGLE_SIDEBAR") {
+          sidebar.toggle(message.dockSide);
+          sendResponse({ ok: true });
+          return false;
+        }
+        if (message?.type === "LK_CLOSE_SIDEBAR") {
+          sidebar.close();
+          sendResponse({ ok: true });
           return false;
         }
         return false;

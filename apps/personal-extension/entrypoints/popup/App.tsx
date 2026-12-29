@@ -8,9 +8,19 @@ import {
   IconButton,
   Input,
   PasswordInput,
+  Select,
   Spinner,
+  Textarea,
+  ThemeProvider,
+  ToastProvider,
+  useTheme,
+  type CornerStyle,
+  type DensityMode,
+  type ThemeMode,
 } from "@lockkeep/ui";
 import {
+  analyzePasswordHealth,
+  decryptItem,
   decryptItems,
   deriveKeys,
   encryptFields,
@@ -20,9 +30,16 @@ import {
   importVaultKey,
   itemAAD,
   matchItemToHost,
+  type ApiKeyFields,
+  type CardFields,
   type DecryptedItem,
+  type IdentityFields,
+  type ItemFields,
   type LoginFields,
   type MeResult,
+  type NoteFields,
+  type SSHKeyFields,
+  type VaultItemType,
 } from "@lockkeep/core";
 import {
   api,
@@ -33,18 +50,60 @@ import {
   tokens,
 } from "../../lib/api";
 import {
+  emptyFields,
+  generatePassword,
+  ITEM_TYPES,
+  itemSubtitle,
+  metadataFor,
+  passwordStrength,
+  primaryCopyFor,
+  typeLabel,
+} from "../../lib/itemFields";
+import {
+  DEFAULT_DISPLAY_PREFS,
+  DISPLAY_PREFS_KEY,
   SESSION_TTL_MS,
   type CapturedLogin,
+  type DisplayMode,
+  type DisplayPrefs,
+  type DockSide,
   type RuntimeMessage,
   type VaultSession,
 } from "../../lib/messages";
 
 type Phase = "loading" | "anon" | "novault" | "locked" | "unlocked";
-type PopupView = "vault" | "generator" | "settings" | "edit";
+type PopupView = "vault" | "health" | "generator" | "settings" | "edit";
+type CategoryFilter = "all" | "favorites" | VaultItemType;
+
+function readSurface(): DisplayMode {
+  if (typeof window === "undefined") return "popup";
+  const raw = new URLSearchParams(window.location.search).get("surface");
+  return raw === "docked" || raw === "undocked" ? raw : "popup";
+}
 
 export function App() {
+  const [apiUrl, setApiUrl] = useState(() => getConfiguredApiUrl());
+
+  return (
+    <ThemeProvider product="personal" uiSettingsUrl={`${apiUrl}/ui-settings`}>
+      <ToastProvider>
+        <PopupApp onApiUrlChange={setApiUrl} />
+      </ToastProvider>
+    </ThemeProvider>
+  );
+}
+
+function PopupApp({
+  onApiUrlChange,
+}: {
+  onApiUrlChange: (url: string) => void;
+}) {
+  const { corners } = useTheme();
+  const surface = useMemo(() => readSurface(), []);
+  const [displayPrefs, setDisplayPrefs] = useState<DisplayPrefs>(DEFAULT_DISPLAY_PREFS);
   const [phase, setPhase] = useState<Phase>("loading");
   const [view, setView] = useState<PopupView>("vault");
+  const [category, setCategory] = useState<CategoryFilter>("all");
   const [me, setMe] = useState<MeResult | null>(null);
   const [items, setItems] = useState<DecryptedItem[]>([]);
   const [key, setKey] = useState<CryptoKey | null>(null);
@@ -56,7 +115,18 @@ export function App() {
   const [tab, setTab] = useState<{ id?: number; url?: string }>({});
   const [captures, setCaptures] = useState<CapturedLogin[]>([]);
   const [editingItem, setEditingItem] = useState<DecryptedItem | null>(null);
+  const [creatingNew, setCreatingNew] = useState(false);
   const [totpTick, setTotpTick] = useState(() => Math.floor(Date.now() / 1000));
+
+  useEffect(() => {
+    try {
+      void browser.storage?.local
+        ?.set({ "lockkeep.corners": corners })
+        .catch(() => undefined);
+    } catch {
+      // Ignore storage errors outside extension context.
+    }
+  }, [corners]);
 
   useEffect(() => {
     const id = window.setInterval(
@@ -77,8 +147,92 @@ export function App() {
     }
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void browser.runtime
+      .sendMessage({ type: "LK_GET_DISPLAY_PREFS" } satisfies RuntimeMessage)
+      .then((res) => {
+        const prefs = (res as { prefs?: DisplayPrefs } | undefined)?.prefs;
+        if (!cancelled && prefs) setDisplayPrefs(prefs);
+      })
+      .catch(() => undefined);
+
+    const onStorageChange = (
+      changes: Record<string, { newValue?: unknown }>,
+      areaName: string,
+    ) => {
+      if (areaName !== "local" || !changes[DISPLAY_PREFS_KEY]) return;
+      const next = changes[DISPLAY_PREFS_KEY].newValue as
+        | Partial<DisplayPrefs>
+        | undefined;
+      if (!next) return;
+      setDisplayPrefs({
+        mode:
+          next.mode === "docked" ||
+          next.mode === "popup" ||
+          next.mode === "undocked"
+            ? next.mode
+            : DEFAULT_DISPLAY_PREFS.mode,
+        dockSide:
+          next.dockSide === "left" || next.dockSide === "right"
+            ? next.dockSide
+            : DEFAULT_DISPLAY_PREFS.dockSide,
+      });
+    };
+
+    try {
+      browser.storage?.onChanged?.addListener(onStorageChange);
+    } catch {
+      // Ignore outside extension context.
+    }
+    return () => {
+      cancelled = true;
+      try {
+        browser.storage?.onChanged?.removeListener(onStorageChange);
+      } catch {
+        // Ignore outside extension context.
+      }
+    };
+  }, []);
+
+  const applyDisplayPrefs = useCallback(
+    async (next: DisplayPrefs, activate = true) => {
+      setDisplayPrefs(next);
+      try {
+        await browser.runtime.sendMessage({
+          type: "LK_SET_DISPLAY_PREFS",
+          prefs: next,
+          activate,
+        } satisfies RuntimeMessage);
+        if (activate && surface === "popup" && next.mode !== "popup") {
+          window.close();
+        }
+      } catch (err) {
+        setStatus(errorMessage(err));
+      }
+    },
+    [surface],
+  );
+
   const loadTab = useCallback(async () => {
     try {
+      if (surface === "docked") {
+        const current = await browser.tabs.getCurrent();
+        if (current) {
+          setTab({ id: current.id, url: current.url });
+          return;
+        }
+      }
+      if (surface === "undocked") {
+        const windows = await browser.windows.getAll({
+          populate: true,
+          windowTypes: ["normal"],
+        });
+        const targetWin = windows.find((w) => w.focused) ?? windows[0];
+        const active = targetWin?.tabs?.find((t) => t.active);
+        setTab({ id: active?.id, url: active?.url });
+        return;
+      }
       const [active] = await browser.tabs.query({
         active: true,
         currentWindow: true,
@@ -87,7 +241,34 @@ export function App() {
     } catch {
       setTab({});
     }
-  }, []);
+  }, [surface]);
+
+  useEffect(() => {
+    if (surface !== "undocked") return;
+    const onActivated = () => void loadTab();
+    const onUpdated = (
+      _tabId: number,
+      changeInfo: { url?: string; status?: string },
+    ) => {
+      if (changeInfo.url || changeInfo.status === "complete") {
+        void loadTab();
+      }
+    };
+    try {
+      browser.tabs.onActivated.addListener(onActivated);
+      browser.tabs.onUpdated.addListener(onUpdated);
+    } catch {
+      // Ignore outside extension context.
+    }
+    return () => {
+      try {
+        browser.tabs.onActivated.removeListener(onActivated);
+        browser.tabs.onUpdated.removeListener(onUpdated);
+      } catch {
+        // Ignore outside extension context.
+      }
+    };
+  }, [loadTab, surface]);
 
   useEffect(() => {
     let cancelled = false;
@@ -134,28 +315,59 @@ export function App() {
 
   const host = hostOf(tab.url);
 
-  const loginItems = useMemo(
-    () => items.filter((item) => item.type === "login" && !item.archived),
+  const activeItems = useMemo(
+    () => items.filter((item) => !item.archived),
+    [items],
+  );
+
+  const counts = useMemo(() => {
+    const byType = new Map<VaultItemType, number>();
+    let favorites = 0;
+    for (const item of activeItems) {
+      byType.set(item.type, (byType.get(item.type) ?? 0) + 1);
+      if (item.favorite) favorites++;
+    }
+    return { all: activeItems.length, favorites, byType };
+  }, [activeItems]);
+
+  const healthReport = useMemo(
+    () => analyzePasswordHealth(items),
     [items],
   );
 
   const visibleItems = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = loginItems.filter((item) => {
-      if (!q) return true;
-      const meta = item.metadata ?? {};
-      return [item.name, String(meta.username ?? ""), String(meta.url ?? "")]
-        .join(" ")
-        .toLowerCase()
-        .includes(q);
-    });
-    if (!tab.url) return list;
+    const list = activeItems
+      .filter((item) => {
+        if (category === "favorites") return item.favorite;
+        if (category !== "all") return item.type === category;
+        return true;
+      })
+      .filter((item) => {
+        if (!q) return true;
+        const meta = item.metadata ?? {};
+        return [
+          item.name,
+          item.type,
+          String(meta.username ?? ""),
+          String(meta.url ?? ""),
+          String(meta.service ?? ""),
+          String(meta.email ?? ""),
+          String(meta.cardholder ?? ""),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(q);
+      });
+
     return [...list].sort((a, b) => {
-      const am = matchItemToHost(a, tab.url!) ? 0 : 1;
-      const bm = matchItemToHost(b, tab.url!) ? 0 : 1;
+      const am =
+        tab.url && a.type === "login" && matchItemToHost(a, tab.url) ? 0 : 1;
+      const bm =
+        tab.url && b.type === "login" && matchItemToHost(b, tab.url) ? 0 : 1;
       return am - bm || a.name.localeCompare(b.name);
     });
-  }, [loginItems, query, tab.url]);
+  }, [activeItems, category, query, tab.url]);
 
   const signOut = () => {
     void api.logout();
@@ -165,6 +377,8 @@ export function App() {
     setMe(null);
     setItems([]);
     setKey(null);
+    setEditingItem(null);
+    setCreatingNew(false);
     setView("vault");
     setPhase("anon");
   };
@@ -175,6 +389,8 @@ export function App() {
       .catch(() => {});
     setKey(null);
     setItems([]);
+    setEditingItem(null);
+    setCreatingNew(false);
     setView("vault");
     setPhase("locked");
   };
@@ -239,7 +455,9 @@ export function App() {
       } satisfies RuntimeMessage)) as { ok?: boolean };
       if (res?.ok) {
         setStatus("Filled on this page.");
-        window.setTimeout(() => window.close(), 550);
+        if (surface === "popup") {
+          window.setTimeout(() => window.close(), 550);
+        }
       } else {
         setStatus("No password field found on this page.");
       }
@@ -278,7 +496,8 @@ export function App() {
         },
         secret,
       });
-      await syncSessionItems([{ ...created, fields }, ...items]);
+      const decrypted = await decryptItem(created, key);
+      await syncSessionItems([decrypted, ...items]);
       await browser.runtime.sendMessage({
         type: "LK_DISMISS_CAPTURE",
         id: capture.id,
@@ -300,34 +519,58 @@ export function App() {
     await refreshCaptures();
   };
 
-  const updateLoginItem = async (
+  const createVaultItem = async (
+    type: VaultItemType,
+    name: string,
+    fields: ItemFields,
+  ) => {
+    if (!key) return;
+    setBusy(true);
+    try {
+      const secret = await encryptFields(fields, key);
+      const created = await api.createItem({
+        type,
+        name: name.trim(),
+        metadata: metadataFor(type, fields),
+        secret,
+      });
+      const decrypted = await decryptItem(created, key);
+      await syncSessionItems([decrypted, ...items]);
+      setCreatingNew(false);
+      setEditingItem(null);
+      setView("vault");
+      setStatus(`${typeLabel(type)} added.`);
+    } catch (err) {
+      setStatus(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateVaultItem = async (
     item: DecryptedItem,
     name: string,
-    fields: LoginFields,
+    fields: ItemFields,
   ) => {
     if (!key) return;
     setBusy(true);
     try {
       const secret = await encryptFields(fields, key, itemAAD(item.id));
       const updated = await api.updateItem(item.id, {
-        type: "login",
+        type: item.type,
         name: name.trim(),
-        metadata: {
-          ...(item.metadata ?? {}),
-          url: fields.url ?? "",
-          username: fields.username ?? "",
-        },
+        metadata: metadataFor(item.type, fields),
         secret,
         favorite: item.favorite,
         archived: item.archived,
       });
-      const next = items.map((it) =>
-        it.id === item.id ? { ...updated, fields } : it,
-      );
+      const decrypted = await decryptItem(updated, key);
+      const next = items.map((it) => (it.id === item.id ? decrypted : it));
       await syncSessionItems(next);
       setEditingItem(null);
+      setCreatingNew(false);
       setView("vault");
-      setStatus("Login updated.");
+      setStatus("Item updated.");
     } catch (err) {
       setStatus(errorMessage(err));
     } finally {
@@ -335,14 +578,40 @@ export function App() {
     }
   };
 
-  const deleteLoginItem = async (item: DecryptedItem) => {
+  const toggleFavorite = async (item: DecryptedItem) => {
+    if (!key) return;
+    try {
+      const secret = await encryptFields(
+        item.fields,
+        key,
+        itemAAD(item.id),
+      );
+      const updated = await api.updateItem(item.id, {
+        type: item.type,
+        name: item.name.trim(),
+        metadata: metadataFor(item.type, item.fields),
+        secret,
+        favorite: !item.favorite,
+        archived: item.archived,
+      });
+      const decrypted = await decryptItem(updated, key);
+      await syncSessionItems(
+        items.map((it) => (it.id === item.id ? decrypted : it)),
+      );
+    } catch (err) {
+      setStatus(errorMessage(err));
+    }
+  };
+
+  const deleteVaultItem = async (item: DecryptedItem) => {
     setBusy(true);
     try {
       await api.deleteItem(item.id);
       await syncSessionItems(items.filter((it) => it.id !== item.id));
       setEditingItem(null);
+      setCreatingNew(false);
       setView("vault");
-      setStatus("Login deleted.");
+      setStatus("Item deleted.");
     } catch (err) {
       setStatus(errorMessage(err));
     } finally {
@@ -350,10 +619,25 @@ export function App() {
     }
   };
 
+  const openNewItem = () => {
+    setEditingItem(null);
+    setCreatingNew(true);
+    setView("edit");
+  };
+
+  const openEditItem = (item: DecryptedItem) => {
+    setCreatingNew(false);
+    setEditingItem(item);
+    setView("edit");
+  };
+
+  const defaultNewType: VaultItemType =
+    category === "all" || category === "favorites" ? "login" : category;
+
   return (
     <div className="popup-shell">
       <header className="popup-head">
-        <span className="brand-mark" style={{ width: 30, height: 30, borderRadius: 9 }}>
+        <span className="brand-mark" style={{ width: 30, height: 30 }}>
           <Icon name="shieldCheck" size={15} />
         </span>
         <div className="grow" style={{ minWidth: 0 }}>
@@ -364,6 +648,16 @@ export function App() {
         </div>
         {phase === "unlocked" && (
           <>
+            <IconButton
+              icon="plus"
+              label="New item"
+              onClick={openNewItem}
+            />
+            <IconButton
+              icon="shield"
+              label={`Password health (${healthReport.score}%)`}
+              onClick={() => setView(view === "health" ? "vault" : "health")}
+            />
             <IconButton
               icon="key"
               label="Password generator"
@@ -384,6 +678,33 @@ export function App() {
         {phase !== "loading" && phase !== "anon" && (
           <IconButton icon="logout" label="Sign out" onClick={signOut} />
         )}
+        {surface === "docked" && (
+          <>
+            <IconButton
+              icon={displayPrefs.dockSide === "right" ? "chevronLeft" : "chevronRight"}
+              label={
+                displayPrefs.dockSide === "right"
+                  ? "Dock sidebar to left"
+                  : "Dock sidebar to right"
+              }
+              onClick={() =>
+                void applyDisplayPrefs({
+                  mode: "docked",
+                  dockSide: displayPrefs.dockSide === "right" ? "left" : "right",
+                })
+              }
+            />
+            <IconButton
+              icon="x"
+              label="Close sidebar"
+              onClick={() => {
+                void browser.runtime
+                  .sendMessage({ type: "LK_CLOSE_SIDEBAR" } satisfies RuntimeMessage)
+                  .catch(() => undefined);
+              }}
+            />
+          </>
+        )}
       </header>
 
       <div className="popup-body">
@@ -397,9 +718,12 @@ export function App() {
 
         {view === "settings" ? (
           <SettingsView
-            onSaved={() => {
+            displayPrefs={displayPrefs}
+            onChangeDisplayPrefs={(next) => void applyDisplayPrefs(next, true)}
+            onSaved={(nextUrl) => {
+              onApiUrlChange(nextUrl);
               setView("vault");
-              setStatus("API URL updated.");
+              setStatus("Settings saved.");
             }}
             onBack={() => setView("vault")}
           />
@@ -408,13 +732,28 @@ export function App() {
             onCopy={(pw) => void copyText(pw, "Generated password")}
             onBack={() => setView("vault")}
           />
-        ) : view === "edit" && editingItem ? (
-          <EditLoginView
-            item={editingItem}
+        ) : view === "health" && phase === "unlocked" ? (
+          <HealthView
+            items={items}
+            onEdit={openEditItem}
+            onBack={() => setView("vault")}
+          />
+        ) : view === "edit" && (creatingNew || editingItem) ? (
+          <ItemFormView
+            editing={creatingNew ? null : editingItem}
+            defaultType={defaultNewType}
             busy={busy}
-            onSave={(name, fields) => void updateLoginItem(editingItem, name, fields)}
-            onDelete={() => void deleteLoginItem(editingItem)}
+            onCreate={(type, name, fields) =>
+              void createVaultItem(type, name, fields)
+            }
+            onSave={(name, fields) => {
+              if (editingItem) void updateVaultItem(editingItem, name, fields);
+            }}
+            onDelete={() => {
+              if (editingItem) void deleteVaultItem(editingItem);
+            }}
             onBack={() => {
+              setCreatingNew(false);
               setEditingItem(null);
               setView("vault");
             }}
@@ -499,21 +838,68 @@ export function App() {
                 )}
 
                 <Input
-                  placeholder="Search logins…"
+                  placeholder="Search vault…"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
 
-                {loginItems.length === 0 ? (
+                <div className="popup-cats" role="tablist" aria-label="Categories">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={category === "all"}
+                    data-active={category === "all" ? "true" : "false"}
+                    className="popup-cat"
+                    onClick={() => setCategory("all")}
+                  >
+                    All ({counts.all})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={category === "favorites"}
+                    data-active={category === "favorites" ? "true" : "false"}
+                    className="popup-cat"
+                    onClick={() => setCategory("favorites")}
+                  >
+                    Favorites{counts.favorites > 0 ? ` (${counts.favorites})` : ""}
+                  </button>
+                  {ITEM_TYPES.map((t) => {
+                    const count = counts.byType.get(t.type) ?? 0;
+                    const active = category === t.type;
+                    return (
+                      <button
+                        key={t.type}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        data-active={active ? "true" : "false"}
+                        className="popup-cat"
+                        onClick={() => setCategory(t.type)}
+                      >
+                        {t.label}
+                        {count > 0 ? ` (${count})` : ""}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {visibleItems.length === 0 ? (
                   <div className="center small muted" style={{ padding: "22px 0", textAlign: "center" }}>
-                    No logins yet. Save one from a login page or add it in the web app.
+                    {activeItems.length === 0
+                      ? "No items yet. Click + above to add one."
+                      : "No items match this filter."}
                   </div>
                 ) : (
                   <div className="stack" style={{ gap: 2 }}>
                     {visibleItems.map((item) => {
-                      const fields = item.fields as LoginFields;
-                      const meta = item.metadata ?? {};
-                      const matches = tab.url ? matchItemToHost(item, tab.url) : false;
+                      const matches =
+                        item.type === "login" && tab.url
+                          ? matchItemToHost(item, tab.url)
+                          : false;
+                      const loginFields =
+                        item.type === "login" ? (item.fields as LoginFields) : null;
+                      const copyTarget = primaryCopyFor(item);
                       return (
                         <div className="popup-item" key={item.id}>
                           <span className={`type-dot type-${item.type}`} />
@@ -528,34 +914,51 @@ export function App() {
                               cursor: "pointer",
                               minWidth: 0,
                             }}
-                            onClick={() => void fill(item)}
-                            title="Fill this login"
+                            onClick={() =>
+                              item.type === "login"
+                                ? void fill(item)
+                                : openEditItem(item)
+                            }
+                            title={
+                              item.type === "login"
+                                ? "Fill this login"
+                                : "View or edit item"
+                            }
                           >
                             <div className="name">{item.name}</div>
-                            <div className="host">
-                              {fields.username || String(meta.url ?? "") || "login"}
-                            </div>
+                            <div className="host">{itemSubtitle(item)}</div>
                           </button>
                           {matches && <Badge tone="success">Match</Badge>}
-                          {fields.totp && (
+                          {loginFields?.totp && (
                             <TotpPill
-                              secret={fields.totp}
+                              secret={loginFields.totp}
                               tick={totpTick}
                               onCopy={(code) => void copyText(code, "2FA code")}
                             />
                           )}
                           <IconButton
-                            icon="copy"
-                            label="Copy password"
-                            onClick={() => void copyText(fields.password ?? "", "Password")}
+                            icon="star"
+                            label={item.favorite ? "Remove favorite" : "Favorite"}
+                            style={{
+                              color: item.favorite
+                                ? "var(--accent)"
+                                : undefined,
+                            }}
+                            onClick={() => void toggleFavorite(item)}
                           />
+                          {copyTarget && (
+                            <IconButton
+                              icon="copy"
+                              label={`Copy ${copyTarget.label.toLowerCase()}`}
+                              onClick={() =>
+                                void copyText(copyTarget.value, copyTarget.label)
+                              }
+                            />
+                          )}
                           <IconButton
                             icon="edit"
-                            label="Edit login"
-                            onClick={() => {
-                              setEditingItem(item);
-                              setView("edit");
-                            }}
+                            label={`Edit ${typeLabel(item.type).toLowerCase()}`}
+                            onClick={() => openEditItem(item)}
                           />
                         </div>
                       );
@@ -575,10 +978,33 @@ export function App() {
           icon="external"
           onClick={() => window.open(PERSONAL_APP_URL, "_blank", "noopener")}
         >
-          Open vault
+          Vault
         </Button>
         <div className="grow" />
-        <span className="small subtle">Zero-knowledge</span>
+        <div className="popup-mode-switch" role="group" aria-label="Extension display mode">
+          {(
+            [
+              { id: "docked", label: "Docked" },
+              { id: "popup", label: "Popup" },
+              { id: "undocked", label: "Undocked" },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className="popup-mode-btn"
+              data-active={displayPrefs.mode === m.id ? "true" : "false"}
+              onClick={() =>
+                void applyDisplayPrefs({
+                  ...displayPrefs,
+                  mode: m.id,
+                })
+              }
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
       </footer>
     </div>
   );
@@ -710,7 +1136,7 @@ function UnlockForm({
         </Banner>
       )}
       <div className="center" style={{ padding: "6px 0" }}>
-        <span className="brand-mark" style={{ width: 40, height: 40, borderRadius: 12 }}>
+        <span className="brand-mark" style={{ width: 40, height: 40 }}>
           <Icon name="lock" size={19} />
         </span>
       </div>
@@ -739,6 +1165,120 @@ function UnlockForm({
   );
 }
 
+function HealthView({
+  items,
+  onEdit,
+  onBack,
+}: {
+  items: DecryptedItem[];
+  onEdit: (item: DecryptedItem) => void;
+  onBack: () => void;
+}) {
+  const report = useMemo(() => analyzePasswordHealth(items), [items]);
+  const tone =
+    report.score >= 80 ? "success" : report.score >= 50 ? "warning" : "danger";
+
+  return (
+    <div className="stack">
+      <div className="row">
+        <strong className="grow">Password health</strong>
+        <Badge tone={tone}>{report.score}% score</Badge>
+        <Button size="sm" variant="ghost" onClick={onBack}>
+          Back
+        </Button>
+      </div>
+
+      {report.totalLogins === 0 ? (
+        <div className="small muted">
+          Add at least one login item to audit password strength and reuse.
+        </div>
+      ) : (
+        <>
+          <div className="small muted">
+            Audited locally across {report.totalLogins} active login
+            {report.totalLogins === 1 ? "" : "s"}.
+          </div>
+
+          {report.weak.length > 0 && (
+            <div className="stack" style={{ gap: 6 }}>
+              <div className="small" style={{ fontWeight: 600 }}>
+                Weak passwords ({report.weak.length})
+              </div>
+              {report.weak.map(({ item, reason }) => (
+                <div className="popup-health-row" key={`weak-${item.id}`}>
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <div className="small truncate" style={{ fontWeight: 600 }}>
+                      {item.name}
+                    </div>
+                    <div className="small subtle truncate">{reason}</div>
+                  </div>
+                  <Button size="sm" variant="ghost" onClick={() => onEdit(item)}>
+                    Update
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {report.reused.length > 0 && (
+            <div className="stack" style={{ gap: 6 }}>
+              <div className="small" style={{ fontWeight: 600 }}>
+                Reused passwords ({report.reused.length} group
+                {report.reused.length === 1 ? "" : "s"})
+              </div>
+              {report.reused.flatMap((group) =>
+                group.items.map((item) => (
+                  <div className="popup-health-row" key={`reused-${item.id}`}>
+                    <div className="grow" style={{ minWidth: 0 }}>
+                      <div className="small truncate" style={{ fontWeight: 600 }}>
+                        {item.name}
+                      </div>
+                      <div className="small subtle">
+                        Shared across {group.items.length} logins
+                      </div>
+                    </div>
+                    <Button size="sm" variant="ghost" onClick={() => onEdit(item)}>
+                      Change
+                    </Button>
+                  </div>
+                )),
+              )}
+            </div>
+          )}
+
+          {report.missingTotp.length > 0 && (
+            <div className="stack" style={{ gap: 6 }}>
+              <div className="small" style={{ fontWeight: 600 }}>
+                Missing TOTP 2FA ({report.missingTotp.length})
+              </div>
+              {report.missingTotp.map((item) => (
+                <div className="popup-health-row" key={`totp-${item.id}`}>
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <div className="small truncate" style={{ fontWeight: 600 }}>
+                      {item.name}
+                    </div>
+                  </div>
+                  <Button size="sm" variant="ghost" onClick={() => onEdit(item)}>
+                    Add TOTP
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {report.weak.length === 0 &&
+            report.reused.length === 0 &&
+            report.missingTotp.length === 0 && (
+              <Banner tone="accent" icon="shieldCheck">
+                All logins use strong, unique passwords with 2FA enabled.
+              </Banner>
+            )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function GeneratorView({
   onCopy,
   onBack,
@@ -748,31 +1288,24 @@ function GeneratorView({
 }) {
   const [length, setLength] = useState(20);
   const [symbols, setSymbols] = useState(true);
-  const [pw, setPw] = useState(() => makePassword(20, true));
+  const [pw, setPw] = useState(() => generatePassword(20, true));
+
+  const strength = useMemo(() => passwordStrength(pw), [pw]);
 
   const regen = (len = length, sym = symbols) => {
-    setPw(makePassword(len, sym));
+    setPw(generatePassword(len, sym));
   };
 
   return (
     <div className="stack">
       <div className="row">
         <strong className="grow">Password generator</strong>
+        <Badge tone={strength.tone}>{strength.label}</Badge>
         <Button size="sm" variant="ghost" onClick={onBack}>
           Back
         </Button>
       </div>
-      <div
-        className="mono small"
-        style={{
-          padding: 10,
-          borderRadius: 8,
-          background: "var(--bg-subtle)",
-          wordBreak: "break-all",
-        }}
-      >
-        {pw}
-      </div>
+      <div className="popup-codebox mono small">{pw}</div>
       <Field label={`Length: ${length}`}>
         <input
           type="range"
@@ -810,18 +1343,23 @@ function GeneratorView({
 }
 
 function SettingsView({
+  displayPrefs,
+  onChangeDisplayPrefs,
   onSaved,
   onBack,
 }: {
-  onSaved: () => void;
+  displayPrefs: DisplayPrefs;
+  onChangeDisplayPrefs: (next: DisplayPrefs) => void;
+  onSaved: (nextApiUrl: string) => void;
   onBack: () => void;
 }) {
+  const { corners, setCorners, mode, setMode, density, setDensity } = useTheme();
   const [apiUrl, setApiUrl] = useState(() => getConfiguredApiUrl());
 
   const save = (e: FormEvent) => {
     e.preventDefault();
     setConfiguredApiUrl(apiUrl);
-    onSaved();
+    onSaved(getConfiguredApiUrl());
   };
 
   return (
@@ -832,6 +1370,79 @@ function SettingsView({
           Back
         </Button>
       </div>
+
+      <div className="row" style={{ gap: 8 }}>
+        <div className="grow">
+          <Field label="Display mode">
+            <Select
+              value={displayPrefs.mode}
+              onChange={(e) =>
+                onChangeDisplayPrefs({
+                  ...displayPrefs,
+                  mode: e.target.value as DisplayMode,
+                })
+              }
+            >
+              <option value="docked">Docked sidebar</option>
+              <option value="popup">Toolbar popup</option>
+              <option value="undocked">Undocked window</option>
+            </Select>
+          </Field>
+        </div>
+        <div className="grow">
+          <Field label="Sidebar side">
+            <Select
+              value={displayPrefs.dockSide}
+              onChange={(e) =>
+                onChangeDisplayPrefs({
+                  ...displayPrefs,
+                  dockSide: e.target.value as DockSide,
+                })
+              }
+            >
+              <option value="right">Right (default)</option>
+              <option value="left">Left</option>
+            </Select>
+          </Field>
+        </div>
+      </div>
+
+      <Field label="Corner style">
+        <Select
+          value={corners}
+          onChange={(e) => setCorners(e.target.value as CornerStyle)}
+        >
+          <option value="rounded">Rounded</option>
+          <option value="sharp">Sharp (no rounded edges)</option>
+        </Select>
+      </Field>
+
+      <div className="row" style={{ gap: 8 }}>
+        <div className="grow">
+          <Field label="Theme">
+            <Select
+              value={mode}
+              onChange={(e) => setMode(e.target.value as ThemeMode)}
+            >
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </Select>
+          </Field>
+        </div>
+        <div className="grow">
+          <Field label="Density">
+            <Select
+              value={density}
+              onChange={(e) => setDensity(e.target.value as DensityMode)}
+            >
+              <option value="comfortable">Comfortable</option>
+              <option value="compact">Compact</option>
+            </Select>
+          </Field>
+        </div>
+      </div>
+
       <Field label="Personal API URL" hint={`Default: ${DEFAULT_PERSONAL_API_URL}`}>
         <Input
           value={apiUrl}
@@ -856,69 +1467,332 @@ function SettingsView({
   );
 }
 
-function EditLoginView({
-  item,
+function ItemFormView({
+  editing,
+  defaultType,
   busy,
+  onCreate,
   onSave,
   onDelete,
   onBack,
 }: {
-  item: DecryptedItem;
+  editing: DecryptedItem | null;
+  defaultType: VaultItemType;
   busy: boolean;
-  onSave: (name: string, fields: LoginFields) => void;
+  onCreate: (type: VaultItemType, name: string, fields: ItemFields) => void;
+  onSave: (name: string, fields: ItemFields) => void;
   onDelete: () => void;
   onBack: () => void;
 }) {
-  const initial = item.fields as LoginFields;
-  const [name, setName] = useState(item.name);
-  const [username, setUsername] = useState(initial.username ?? "");
-  const [password, setPassword] = useState(initial.password ?? "");
-  const [url, setUrl] = useState(initial.url ?? "");
-  const [totp, setTotp] = useState(initial.totp ?? "");
+  const [type, setType] = useState<VaultItemType>(
+    editing?.type ?? defaultType,
+  );
+  const [name, setName] = useState(editing?.name ?? "");
+  const [fields, setFields] = useState<ItemFields>(() =>
+    editing ? editing.fields : emptyFields(defaultType),
+  );
+
+  useEffect(() => {
+    if (editing) {
+      setType(editing.type);
+      setName(editing.name);
+      setFields(editing.fields);
+    } else {
+      setType(defaultType);
+      setName("");
+      setFields(emptyFields(defaultType));
+    }
+  }, [editing, defaultType]);
+
+  const set = (patch: Record<string, unknown>) => {
+    setFields((prev) => ({ ...prev, ...patch }) as ItemFields);
+  };
+
+  const login = fields as LoginFields;
+  const strength = useMemo(
+    () => passwordStrength(login.password ?? ""),
+    [login.password],
+  );
+
+  const changeType = (next: VaultItemType) => {
+    setType(next);
+    setFields(emptyFields(next));
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    if (editing) {
+      onSave(name, fields);
+    } else {
+      onCreate(type, name, fields);
+    }
+  };
 
   return (
-    <form
-      className="stack"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSave(name, {
-          ...initial,
-          username,
-          password,
-          url: url || undefined,
-          totp: totp || undefined,
-        });
-      }}
-    >
+    <form className="stack" onSubmit={submit}>
       <div className="row">
-        <strong className="grow">Edit login</strong>
+        <strong className="grow">
+          {editing ? `Edit ${editing.name}` : "New vault item"}
+        </strong>
         <Button size="sm" variant="ghost" onClick={onBack}>
           Cancel
         </Button>
       </div>
+
+      {!editing && (
+        <Field label="Item type">
+          <Select
+            value={type}
+            onChange={(e) => changeType(e.target.value as VaultItemType)}
+          >
+            {ITEM_TYPES.map((t) => (
+              <option key={t.type} value={t.type}>
+                {t.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
+
       <Field label="Name">
-        <Input value={name} onChange={(e) => setName(e.target.value)} />
+        <Input
+          autoFocus
+          placeholder="e.g. GitHub, Stripe API"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
       </Field>
-      <Field label="Username">
-        <Input value={username} onChange={(e) => setUsername(e.target.value)} />
-      </Field>
-      <Field label="Password">
-        <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} />
-      </Field>
-      <Field label="Website URL">
-        <Input value={url} onChange={(e) => setUrl(e.target.value)} />
-      </Field>
-      <Field label="TOTP secret">
-        <Input value={totp} onChange={(e) => setTotp(e.target.value)} />
-      </Field>
+
+      {type === "login" && (
+        <>
+          <Field label="Username">
+            <Input
+              value={login.username ?? ""}
+              onChange={(e) => set({ username: e.target.value })}
+            />
+          </Field>
+          <Field label="Password">
+            <div className="row" style={{ gap: 6 }}>
+              <div className="grow">
+                <PasswordInput
+                  value={login.password ?? ""}
+                  onChange={(e) => set({ password: e.target.value })}
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => set({ password: generatePassword(20, true) })}
+              >
+                Generate
+              </Button>
+            </div>
+            {login.password && (
+              <div className="row" style={{ marginTop: 4 }}>
+                <Badge tone={strength.tone}>{strength.label}</Badge>
+              </div>
+            )}
+          </Field>
+          <Field label="Website URL">
+            <Input
+              placeholder="https://example.com"
+              value={login.url ?? ""}
+              onChange={(e) => set({ url: e.target.value })}
+            />
+          </Field>
+          <Field label="TOTP secret">
+            <Input
+              placeholder="Optional base32 secret"
+              value={login.totp ?? ""}
+              onChange={(e) => set({ totp: e.target.value })}
+            />
+          </Field>
+          <Field label="Notes">
+            <Textarea
+              rows={2}
+              value={login.notes ?? ""}
+              onChange={(e) => set({ notes: e.target.value })}
+            />
+          </Field>
+        </>
+      )}
+
+      {type === "api_key" && (
+        <>
+          <Field label="Service">
+            <Input
+              placeholder="e.g. OpenAI, Stripe"
+              value={(fields as ApiKeyFields).service ?? ""}
+              onChange={(e) => set({ service: e.target.value })}
+            />
+          </Field>
+          <Field label="API key">
+            <PasswordInput
+              value={(fields as ApiKeyFields).key ?? ""}
+              onChange={(e) => set({ key: e.target.value })}
+            />
+          </Field>
+          <Field label="Notes">
+            <Textarea
+              rows={2}
+              value={(fields as ApiKeyFields).notes ?? ""}
+              onChange={(e) => set({ notes: e.target.value })}
+            />
+          </Field>
+        </>
+      )}
+
+      {type === "payment_card" && (
+        <>
+          <Field label="Cardholder">
+            <Input
+              value={(fields as CardFields).cardholder ?? ""}
+              onChange={(e) => set({ cardholder: e.target.value })}
+            />
+          </Field>
+          <Field label="Card number">
+            <PasswordInput
+              value={(fields as CardFields).number ?? ""}
+              onChange={(e) => set({ number: e.target.value })}
+            />
+          </Field>
+          <div className="row" style={{ gap: 8 }}>
+            <div className="grow">
+              <Field label="Expiry">
+                <Input
+                  placeholder="MM/YY"
+                  value={(fields as CardFields).expiry ?? ""}
+                  onChange={(e) => set({ expiry: e.target.value })}
+                />
+              </Field>
+            </div>
+            <div style={{ width: 96 }}>
+              <Field label="CVC">
+                <PasswordInput
+                  value={(fields as CardFields).cvc ?? ""}
+                  onChange={(e) => set({ cvc: e.target.value })}
+                />
+              </Field>
+            </div>
+          </div>
+          <Field label="Notes">
+            <Textarea
+              rows={2}
+              value={(fields as CardFields).notes ?? ""}
+              onChange={(e) => set({ notes: e.target.value })}
+            />
+          </Field>
+        </>
+      )}
+
+      {type === "secure_note" && (
+        <Field label="Note">
+          <Textarea
+            rows={5}
+            value={(fields as NoteFields).body ?? ""}
+            onChange={(e) => set({ body: e.target.value })}
+          />
+        </Field>
+      )}
+
+      {type === "identity" && (
+        <>
+          <div className="row" style={{ gap: 8 }}>
+            <div className="grow">
+              <Field label="First name">
+                <Input
+                  value={(fields as IdentityFields).firstName ?? ""}
+                  onChange={(e) => set({ firstName: e.target.value })}
+                />
+              </Field>
+            </div>
+            <div className="grow">
+              <Field label="Last name">
+                <Input
+                  value={(fields as IdentityFields).lastName ?? ""}
+                  onChange={(e) => set({ lastName: e.target.value })}
+                />
+              </Field>
+            </div>
+          </div>
+          <Field label="Email">
+            <Input
+              type="email"
+              value={(fields as IdentityFields).email ?? ""}
+              onChange={(e) => set({ email: e.target.value })}
+            />
+          </Field>
+          <Field label="Phone">
+            <Input
+              value={(fields as IdentityFields).phone ?? ""}
+              onChange={(e) => set({ phone: e.target.value })}
+            />
+          </Field>
+          <Field label="Address">
+            <Input
+              value={(fields as IdentityFields).address ?? ""}
+              onChange={(e) => set({ address: e.target.value })}
+            />
+          </Field>
+          <Field label="Notes">
+            <Textarea
+              rows={2}
+              value={(fields as IdentityFields).notes ?? ""}
+              onChange={(e) => set({ notes: e.target.value })}
+            />
+          </Field>
+        </>
+      )}
+
+      {type === "ssh_key" && (
+        <>
+          <Field label="Public key">
+            <Textarea
+              rows={2}
+              value={(fields as SSHKeyFields).publicKey ?? ""}
+              onChange={(e) => set({ publicKey: e.target.value })}
+            />
+          </Field>
+          <Field label="Private key">
+            <Textarea
+              rows={4}
+              value={(fields as SSHKeyFields).privateKey ?? ""}
+              onChange={(e) => set({ privateKey: e.target.value })}
+            />
+          </Field>
+          <Field label="Passphrase">
+            <PasswordInput
+              value={(fields as SSHKeyFields).passphrase ?? ""}
+              onChange={(e) => set({ passphrase: e.target.value })}
+            />
+          </Field>
+        </>
+      )}
+
       <div className="row">
-        <Button type="submit" size="sm" variant="primary" loading={busy} disabled={!name.trim()}>
-          Save
+        <Button
+          type="submit"
+          size="sm"
+          variant="primary"
+          loading={busy}
+          disabled={!name.trim()}
+        >
+          {editing ? "Save" : "Add item"}
         </Button>
         <div className="grow" />
-        <Button type="button" size="sm" variant="danger" loading={busy} onClick={onDelete}>
-          Delete
-        </Button>
+        {editing && (
+          <Button
+            type="button"
+            size="sm"
+            variant="danger"
+            loading={busy}
+            onClick={onDelete}
+          >
+            Delete
+          </Button>
+        )}
       </div>
     </form>
   );
@@ -959,19 +1833,6 @@ function TotpPill({
   );
 }
 
-function makePassword(length: number, symbols: boolean): string {
-  const base = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const sym = "!@#$%^&*()-_=+";
-  const alphabet = symbols ? base + sym : base;
-  const buf = new Uint32Array(length);
-  crypto.getRandomValues(buf);
-  let out = "";
-  for (let i = 0; i < length; i++) {
-    out += alphabet[(buf[i] ?? 0) % alphabet.length];
-  }
-  return out;
-}
-
 async function computeTOTP(secret: string, counter: number): Promise<string> {
   const clean = secret.toUpperCase().replace(/[^A-Z2-7]/g, "");
   if (!clean) return "";
@@ -997,7 +1858,7 @@ async function computeTOTP(secret: string, counter: number): Promise<string> {
     ["sign"],
   );
   const msg = new ArrayBuffer(8);
-  const view = new DataView(bufferOrMsg(msg));
+  const view = new DataView(msg);
   view.setUint32(4, counter, false);
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, msg));
   const offset = (sig[sig.length - 1] ?? 0) & 0x0f;
@@ -1007,8 +1868,4 @@ async function computeTOTP(secret: string, counter: number): Promise<string> {
     (((sig[offset + 2] ?? 0) & 0xff) << 8) |
     ((sig[offset + 3] ?? 0) & 0xff);
   return String(num % 1000000).padStart(6, "0");
-}
-
-function bufferOrMsg(b: ArrayBuffer): ArrayBuffer {
-  return b;
 }

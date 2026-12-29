@@ -1,5 +1,13 @@
 import type { DecryptedItem, MeResult } from "@lockkeep/core";
 
+export type DisplayMode = "docked" | "popup" | "undocked";
+export type DockSide = "right" | "left";
+
+export interface DisplayPrefs {
+  mode: DisplayMode;
+  dockSide: DockSide;
+}
+
 export interface CapturedLogin {
   id: string;
   url: string;
@@ -74,6 +82,30 @@ export interface GetCredentialMessage {
   id: string;
 }
 
+export interface GetDisplayPrefsMessage {
+  type: "LK_GET_DISPLAY_PREFS";
+}
+
+export interface SetDisplayPrefsMessage {
+  type: "LK_SET_DISPLAY_PREFS";
+  prefs: DisplayPrefs;
+  activate?: boolean;
+}
+
+export interface OpenSidebarMessage {
+  type: "LK_OPEN_SIDEBAR";
+  dockSide: DockSide;
+}
+
+export interface ToggleSidebarMessage {
+  type: "LK_TOGGLE_SIDEBAR";
+  dockSide: DockSide;
+}
+
+export interface CloseSidebarMessage {
+  type: "LK_CLOSE_SIDEBAR";
+}
+
 export type RuntimeMessage =
   | FillMessage
   | PingMessage
@@ -85,9 +117,19 @@ export type RuntimeMessage =
   | UpdateSessionItemsMessage
   | ClearSessionMessage
   | QueryLoginsMessage
-  | GetCredentialMessage;
+  | GetCredentialMessage
+  | GetDisplayPrefsMessage
+  | SetDisplayPrefsMessage
+  | OpenSidebarMessage
+  | ToggleSidebarMessage
+  | CloseSidebarMessage;
 
 export const CAPTURE_KEY = "lockkeep.pendingCaptures";
 export const CAPTURE_TTL_MS = 10 * 60 * 1000;
 export const SESSION_KEY = "lockkeep.vaultSession";
 export const SESSION_TTL_MS = 30 * 60 * 1000;
+export const DISPLAY_PREFS_KEY = "lockkeep.displayPrefs";
+export const DEFAULT_DISPLAY_PREFS: DisplayPrefs = {
+  mode: "docked",
+  dockSide: "right",
+};

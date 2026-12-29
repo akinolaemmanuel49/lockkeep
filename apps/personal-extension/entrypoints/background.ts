@@ -2,10 +2,13 @@ import { matchItemToHost, type DecryptedItem, type LoginFields } from "@lockkeep
 import {
   CAPTURE_KEY,
   CAPTURE_TTL_MS,
+  DEFAULT_DISPLAY_PREFS,
+  DISPLAY_PREFS_KEY,
   SESSION_KEY,
   SESSION_TTL_MS,
   type AutofillCandidate,
   type CapturedLogin,
+  type DisplayPrefs,
   type RuntimeMessage,
   type VaultSession,
 } from "../lib/messages";
@@ -14,6 +17,7 @@ export default defineBackground(() => {
   // Never fall back to disk-backed storage.local for plaintext captures or vault keys.
   let memoryCaptures: CapturedLogin[] = [];
   let memorySession: VaultSession | null = null;
+  let undockedWindowId: number | null = null;
 
   function pruneExpiredCaptures(list: CapturedLogin[]): CapturedLogin[] {
     const cutoff = Date.now() - CAPTURE_TTL_MS;
@@ -86,6 +90,97 @@ export default defineBackground(() => {
     return session;
   }
 
+  function normalizeDisplayPrefs(raw: unknown): DisplayPrefs {
+    if (!raw || typeof raw !== "object") return DEFAULT_DISPLAY_PREFS;
+    const obj = raw as Partial<DisplayPrefs>;
+    const mode =
+      obj.mode === "docked" || obj.mode === "popup" || obj.mode === "undocked"
+        ? obj.mode
+        : DEFAULT_DISPLAY_PREFS.mode;
+    const dockSide =
+      obj.dockSide === "left" || obj.dockSide === "right"
+        ? obj.dockSide
+        : DEFAULT_DISPLAY_PREFS.dockSide;
+    return { mode, dockSide };
+  }
+
+  async function readDisplayPrefs(): Promise<DisplayPrefs> {
+    try {
+      const raw = await browser.storage.local.get(DISPLAY_PREFS_KEY);
+      return normalizeDisplayPrefs(raw[DISPLAY_PREFS_KEY]);
+    } catch {
+      return DEFAULT_DISPLAY_PREFS;
+    }
+  }
+
+  async function writeDisplayPrefs(prefs: DisplayPrefs): Promise<DisplayPrefs> {
+    const clean = normalizeDisplayPrefs(prefs);
+    try {
+      await browser.storage.local.set({ [DISPLAY_PREFS_KEY]: clean });
+    } catch {
+      // Ignore storage errors.
+    }
+    return clean;
+  }
+
+  async function syncActionPopup(prefs: DisplayPrefs): Promise<void> {
+    try {
+      await browser.action.setPopup({
+        popup: prefs.mode === "popup" ? "popup.html" : "",
+      });
+    } catch {
+      // Ignore if action API is unavailable.
+    }
+  }
+
+  async function getActiveNormalTab() {
+    try {
+      const windows = await browser.windows.getAll({
+        populate: true,
+        windowTypes: ["normal"],
+      });
+      const targetWin = windows.find((w) => w.focused) ?? windows[0];
+      return targetWin?.tabs?.find((t) => t.active) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function openUndockedWindow(): Promise<void> {
+    if (undockedWindowId !== null) {
+      try {
+        await browser.windows.update(undockedWindowId, { focused: true });
+        return;
+      } catch {
+        undockedWindowId = null;
+      }
+    }
+    const created = await browser.windows.create({
+      url: browser.runtime.getURL("/popup.html?surface=undocked"),
+      type: "popup",
+      width: 410,
+      height: 640,
+    });
+    undockedWindowId = created?.id ?? null;
+  }
+
+  async function closeUndockedWindow(): Promise<void> {
+    if (undockedWindowId === null) return;
+    const id = undockedWindowId;
+    undockedWindowId = null;
+    await browser.windows.remove(id).catch(() => undefined);
+  }
+
+  async function sendToTab(tabId: number | undefined, message: RuntimeMessage): Promise<boolean> {
+    if (tabId === undefined) return false;
+    try {
+      await browser.tabs.sendMessage(tabId, message);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function itemMatchesUrl(item: DecryptedItem, targetUrl: string): boolean {
     if (item.type !== "login" || item.archived || item.corrupt || !targetUrl) {
       return false;
@@ -104,7 +199,10 @@ export default defineBackground(() => {
   function isTrustedExtensionSender(
     sender: Parameters<Parameters<typeof browser.runtime.onMessage.addListener>[0]>[1],
   ): boolean {
-    return !sender.tab;
+    if (sender.id && sender.id !== browser.runtime.id) return false;
+    if (!sender.tab) return true;
+    const extOrigin = browser.runtime.getURL("");
+    return typeof sender.url === "string" && sender.url.startsWith(extOrigin);
   }
 
   async function updateBadge(count: number): Promise<void> {
@@ -118,9 +216,41 @@ export default defineBackground(() => {
     }
   }
 
+  browser.windows.onRemoved.addListener((windowId) => {
+    if (windowId === undockedWindowId) {
+      undockedWindowId = null;
+    }
+  });
+
+  browser.action.onClicked.addListener((tab) => {
+    void (async () => {
+      const prefs = await readDisplayPrefs();
+      if (prefs.mode === "undocked") {
+        await openUndockedWindow();
+        return;
+      }
+      if (prefs.mode === "docked") {
+        const ok = await sendToTab(tab?.id, {
+          type: "LK_TOGGLE_SIDEBAR",
+          dockSide: prefs.dockSide,
+        });
+        if (!ok) {
+          await openUndockedWindow();
+        }
+      }
+    })();
+  });
+
   browser.runtime.onInstalled.addListener(() => {
     void readCaptures().then((list) => updateBadge(list.length));
+    void readDisplayPrefs().then(syncActionPopup);
   });
+
+  browser.runtime.onStartup.addListener(() => {
+    void readDisplayPrefs().then(syncActionPopup);
+  });
+
+  void readDisplayPrefs().then(syncActionPopup);
 
   browser.runtime.onMessage.addListener(
     (message: RuntimeMessage, sender, sendResponse) => {
@@ -215,6 +345,62 @@ export default defineBackground(() => {
           return false;
         }
         void writeSession(null).then(() => sendResponse({ ok: true }));
+        return true;
+      }
+
+      if (message?.type === "LK_GET_DISPLAY_PREFS") {
+        if (!isTrustedExtensionSender(sender)) {
+          sendResponse({ prefs: DEFAULT_DISPLAY_PREFS });
+          return false;
+        }
+        void readDisplayPrefs().then((prefs) => sendResponse({ prefs }));
+        return true;
+      }
+
+      if (message?.type === "LK_SET_DISPLAY_PREFS") {
+        if (!isTrustedExtensionSender(sender)) {
+          sendResponse({ ok: false });
+          return false;
+        }
+        void (async () => {
+          const prefs = await writeDisplayPrefs(message.prefs);
+          await syncActionPopup(prefs);
+          if (message.activate) {
+            const targetTabId =
+              sender.tab?.id ?? (await getActiveNormalTab())?.id;
+            if (prefs.mode === "docked") {
+              await closeUndockedWindow();
+              const ok = await sendToTab(targetTabId, {
+                type: "LK_OPEN_SIDEBAR",
+                dockSide: prefs.dockSide,
+              });
+              if (!ok) {
+                await openUndockedWindow();
+              }
+            } else if (prefs.mode === "undocked") {
+              await sendToTab(targetTabId, { type: "LK_CLOSE_SIDEBAR" });
+              await openUndockedWindow();
+            } else {
+              await sendToTab(targetTabId, { type: "LK_CLOSE_SIDEBAR" });
+              await closeUndockedWindow();
+            }
+          }
+          sendResponse({ ok: true, prefs });
+        })();
+        return true;
+      }
+
+      if (message?.type === "LK_CLOSE_SIDEBAR") {
+        if (!isTrustedExtensionSender(sender)) {
+          sendResponse({ ok: false });
+          return false;
+        }
+        void (async () => {
+          const targetTabId =
+            sender.tab?.id ?? (await getActiveNormalTab())?.id;
+          await sendToTab(targetTabId, { type: "LK_CLOSE_SIDEBAR" });
+          sendResponse({ ok: true });
+        })();
         return true;
       }
 

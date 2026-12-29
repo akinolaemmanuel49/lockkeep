@@ -3,11 +3,13 @@ import { localStorageTokens, PersonalClient } from "@lockkeep/core";
 export const DEFAULT_PERSONAL_API_URL =
   (import.meta.env.VITE_PERSONAL_API_URL as string | undefined) ??
   (import.meta.env.WXT_PERSONAL_API_URL as string | undefined) ??
-  "http://localhost:8000/api/personal/v1";
+  "https://lockkeep-personal-api.onrender.com/api/personal/v1";
+  // "http://localhost:8000/api/personal/v1";
 
 export const PERSONAL_APP_URL =
   (import.meta.env.VITE_PERSONAL_APP_URL as string | undefined) ??
-  "http://localhost:5173";
+  "https://lockkeep-personal.vercel.app";
+  // "http://localhost:5173";
 
 const API_URL_STORAGE_KEY = "lockkeep.extension.apiUrl";
 
@@ -30,13 +32,23 @@ export function setConfiguredApiUrl(url: string): void {
   } else {
     localStorage.setItem(API_URL_STORAGE_KEY, clean);
   }
-  api = new PersonalClient({
+  currentApi = new PersonalClient({
     baseUrl: getConfiguredApiUrl(),
     tokens,
   });
 }
 
-export let api = new PersonalClient({
+let currentApi = new PersonalClient({
   baseUrl: getConfiguredApiUrl(),
   tokens,
+});
+
+export const api = new Proxy(currentApi, {
+  get(_target, property) {
+    const value = Reflect.get(currentApi, property, currentApi);
+    return typeof value === "function" ? value.bind(currentApi) : value;
+  },
+  set(_target, property, value) {
+    return Reflect.set(currentApi, property, value, currentApi);
+  },
 });
