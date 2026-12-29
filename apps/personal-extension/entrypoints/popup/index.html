@@ -4,33 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <title>LockKeep</title>
-    <script>
-      (function () {
-        try {
-          var r = document.documentElement;
-          var t = localStorage.getItem("lockkeep.theme") || "system";
-          var resolved =
-            t === "system"
-              ? matchMedia("(prefers-color-scheme: dark)").matches
-                ? "dark"
-                : "light"
-              : t;
-          r.dataset.theme = resolved === "dark" ? "dark" : "light";
-          r.dataset.corners =
-            localStorage.getItem("lockkeep.corners") === "sharp"
-              ? "sharp"
-              : "rounded";
-          r.dataset.density =
-            localStorage.getItem("lockkeep.density") === "compact"
-              ? "compact"
-              : "comfortable";
-          var s = new URLSearchParams(location.search).get("surface");
-          r.dataset.surface =
-            s === "docked" || s === "undocked" ? s : "popup";
-        } catch (e) {}
-      })();
-    </script>
+    <link rel="icon" type="image/png" href="/icon/32.png" />
+    <title>LockKeep — Personal Vault</title>
   </head>
   <body>
     <div id="root"></div>

@@ -1,6 +1,8 @@
 {
   "name": "@lockkeep/extension",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "description": "Zero-knowledge password manager and secrets vault Chrome extension for LockKeep Personal.",
+  "homepage": "https://lockkeep-personal.vercel.app",
   "private": true,
   "type": "module",
   "scripts": {
