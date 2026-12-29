@@ -1557,7 +1557,9 @@ dialog.dialog-wide {
   .sidebar {
     position: sticky;
     top: 0;
-    inset: auto;
+    right: auto;
+    bottom: auto;
+    left: auto;
     width: var(--sidebar-width);
     flex: 0 0 var(--sidebar-width);
     height: 100vh;
