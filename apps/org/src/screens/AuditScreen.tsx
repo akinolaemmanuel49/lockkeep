@@ -120,7 +120,7 @@ export function AuditScreen() {
             setOffset(0);
             setResourceFilter(e.target.value);
           }}
-          style={{ width: 170 }}
+          style={{ flex: "1 1 150px", maxWidth: 200 }}
         >
           <option value="">All resources</option>
           <option value="organization">Organization</option>
@@ -138,7 +138,7 @@ export function AuditScreen() {
             setOffset(0);
             setLimit(Number(e.target.value));
           }}
-          style={{ width: 130 }}
+          style={{ flex: "0 1 130px" }}
         >
           <option value="25">25 / page</option>
           <option value="50">50 / page</option>

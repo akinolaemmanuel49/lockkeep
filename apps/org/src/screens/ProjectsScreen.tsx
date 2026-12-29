@@ -112,13 +112,7 @@ export function ProjectsScreen({
           />
         </Card>
       ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
-            gap: 14,
-          }}
-        >
+        <div className="projects-grid">
           {projects.map((project) => (
             <button
               key={project.id}

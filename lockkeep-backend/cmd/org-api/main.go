@@ -5,12 +5,7 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log"
-	"net/http"
-	"os/signal"
-	"syscall"
-	"time"
 
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/admin"
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/auth"
@@ -131,31 +126,5 @@ func main() {
 		ci.PUT("/secrets", handler.CISetSecret)
 	}
 
-	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
-		Handler:           r,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
-
-	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
-	go func() {
-		log.Printf("org-api listening on :%s", cfg.Port)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("listen: %v", err)
-		}
-	}()
-
-	<-sigCtx.Done()
-	log.Println("org-api shutting down...")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Printf("org-api shutdown error: %v", err)
-	}
-	orgSvc.Wait()
+	server.ListenAndServeGraceful(ctx, "org-api", cfg.Port, r, orgSvc.Wait)
 }

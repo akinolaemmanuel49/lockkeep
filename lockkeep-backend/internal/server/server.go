@@ -3,7 +3,11 @@ package server
 
 import (
 	"context"
+	"errors"
+	"log"
 	"net/http"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/httpapi"
@@ -41,4 +45,37 @@ func NewWithMetrics(allowedOrigins []string, healthCheck func(context.Context) e
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 	return r, metrics
+}
+
+// ListenAndServeGraceful runs an HTTP server and shuts it down cleanly on SIGINT/SIGTERM.
+func ListenAndServeGraceful(ctx context.Context, name, port string, handler http.Handler, onShutdown func()) {
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	sigCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		log.Printf("%s listening on :%s", name, port)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("listen: %v", err)
+		}
+	}()
+
+	<-sigCtx.Done()
+	log.Printf("%s shutting down...", name)
+	shutdownCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("%s shutdown error: %v", name, err)
+	}
+	if onShutdown != nil {
+		onShutdown()
+	}
 }

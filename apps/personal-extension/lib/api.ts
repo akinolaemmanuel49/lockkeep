@@ -13,12 +13,20 @@ export const PERSONAL_APP_URL =
 
 const API_URL_STORAGE_KEY = "lockkeep.extension.apiUrl";
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end--;
+  }
+  return value.slice(0, end);
+}
+
 export const tokens = localStorageTokens("lockkeep.extension.tokens");
 
 export function getConfiguredApiUrl(): string {
   try {
     const saved = localStorage.getItem(API_URL_STORAGE_KEY);
-    if (saved && saved.trim()) return saved.trim().replace(/\/+$/, "");
+    if (saved && saved.trim()) return stripTrailingSlashes(saved.trim());
   } catch {
     // Ignore storage errors.
   }
@@ -26,7 +34,7 @@ export function getConfiguredApiUrl(): string {
 }
 
 export function setConfiguredApiUrl(url: string): void {
-  const clean = url.trim().replace(/\/+$/, "");
+  const clean = stripTrailingSlashes(url.trim());
   if (!clean) {
     localStorage.removeItem(API_URL_STORAGE_KEY);
   } else {

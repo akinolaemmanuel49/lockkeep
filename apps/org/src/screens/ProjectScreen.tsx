@@ -98,6 +98,7 @@ export function ProjectScreen({
   const [deleteTarget, setDeleteTarget] = useState<SecretPath | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [tab, setTab] = useState<"secrets" | "ci">("secrets");
+  const [mobilePane, setMobilePane] = useState<"list" | "detail">("list");
   const [editProject, setEditProject] = useState(false);
   const [deleteProject, setDeleteProject] = useState(false);
   const [diffResult, setDiffResult] = useState<SecretDiff | null>(null);
@@ -322,14 +323,8 @@ export function ProjectScreen({
       {tab === "ci" && canManage ? (
         <ProjectCISection orgSlug={slug} project={project} />
       ) : (
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(260px, 360px) minmax(0, 1fr)",
-          gap: 16,
-          alignItems: "start",
-        }}
-      >
+      <div className="split-grid" data-mobile-view={mobilePane}>
+        <div className="split-list">
         <Card>
           <div
             className="card-header"
@@ -399,7 +394,10 @@ export function ProjectScreen({
                   type="button"
                   className="list-row"
                   aria-selected={selectedId === secret.id}
-                  onClick={() => setSelectedId(secret.id)}
+                  onClick={() => {
+                    setSelectedId(secret.id);
+                    setMobilePane("detail");
+                  }}
                 >
                   <span className="list-row leading" style={{ width: 28, height: 28 }}>
                     <Icon name="key" size={14} />
@@ -421,8 +419,19 @@ export function ProjectScreen({
             </div>
           )}
         </Card>
+        </div>
 
-        <div className="stack">
+        <div className="stack split-detail">
+          <div className="mobile-only">
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="chevronLeft"
+              onClick={() => setMobilePane("list")}
+            >
+              Secret paths
+            </Button>
+          </div>
           {!selected ? (
             <Card>
               <EmptyState
@@ -1002,12 +1011,8 @@ export function SecretDialog({
       <div className="stack">
         {rows.map((row, index) => (
           <div
-            className="kv-row"
+            className="kv-row kv-row-typed"
             key={index}
-            style={{
-              gridTemplateColumns:
-                "minmax(110px, .8fr) minmax(0, 1.3fr) 104px auto",
-            }}
           >
             <Input
               className="mono"

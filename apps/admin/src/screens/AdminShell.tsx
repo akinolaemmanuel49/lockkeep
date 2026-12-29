@@ -65,7 +65,14 @@ export function AdminShell({
           <IconButton
             icon={collapsed ? "chevronRight" : "chevronLeft"}
             label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="desktop-only"
             onClick={toggleCollapsed}
+          />
+          <IconButton
+            icon="x"
+            label="Close navigation"
+            className="mobile-only"
+            onClick={() => setSidebarOpen(false)}
           />
         </div>
 
@@ -130,6 +137,7 @@ export function AdminShell({
           <IconButton
             icon="menu"
             label="Open navigation"
+            className="mobile-only"
             onClick={() => setSidebarOpen((v) => !v)}
           />
           <div className="row grow" style={{ minWidth: 0 }}>
@@ -146,13 +154,17 @@ export function AdminShell({
       </div>
 
       {sidebarOpen && (
-        <div
+        <button
+          type="button"
+          aria-label="Close navigation"
           onClick={() => setSidebarOpen(false)}
           style={{
             position: "fixed",
             inset: 0,
             background: "rgba(10,12,20,.4)",
             zIndex: 90,
+            border: 0,
+            borderRadius: 0,
           }}
         />
       )}

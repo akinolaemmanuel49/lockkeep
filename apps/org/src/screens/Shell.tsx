@@ -116,7 +116,14 @@ export function Shell({
           <IconButton
             icon={sidebarCollapsed ? "chevronRight" : "chevronLeft"}
             label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="desktop-only"
             onClick={toggleSidebarCollapsed}
+          />
+          <IconButton
+            icon="x"
+            label="Close navigation"
+            className="mobile-only"
+            onClick={() => setSidebarOpen(false)}
           />
         </div>
 
@@ -191,24 +198,27 @@ export function Shell({
           <IconButton
             icon="menu"
             label="Open navigation"
+            className="mobile-only"
             onClick={() => setSidebarOpen((v) => !v)}
           />
           <div className="row grow" style={{ minWidth: 0 }}>
-            <span className="small muted">Organizations</span>
-            <Icon name="chevronRight" size={13} style={{ color: "var(--text-subtle)" }} />
-            <span className="small" style={{ fontWeight: 600 }}>
+            <span className="small muted hide-mobile">Organizations</span>
+            <Icon name="chevronRight" size={13} className="hide-mobile" style={{ color: "var(--text-subtle)" }} />
+            <span className="small truncate" style={{ fontWeight: 600 }}>
               {orgName}
             </span>
           </div>
           <CornerToggle />
           <ThemeToggle />
-          <Button
-            size="sm"
-            icon="shieldCheck"
-            onClick={() => window.open(PERSONAL_APP_URL, "_blank", "noopener")}
-          >
-            Personal vault
-          </Button>
+          <span className="hide-mobile">
+            <Button
+              size="sm"
+              icon="shieldCheck"
+              onClick={() => window.open(PERSONAL_APP_URL, "_blank", "noopener")}
+            >
+              Personal vault
+            </Button>
+          </span>
         </header>
         <div className="page">
           {urlInviteToken && (
@@ -250,11 +260,15 @@ export function Shell({
       </div>
 
       {sidebarOpen && (
-        <div
+        <button
+          type="button"
+          aria-label="Close sidebar"
           onClick={() => setSidebarOpen(false)}
           style={{
             position: "fixed",
             inset: 0,
+            border: 0,
+            padding: 0,
             background: "rgba(10,12,20,.4)",
             zIndex: 90,
           }}

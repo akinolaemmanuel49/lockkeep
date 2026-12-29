@@ -566,8 +566,10 @@ const SIDEBAR_CSS = `
     position: fixed;
     top: 0;
     bottom: 0;
-    width: 390px;
-    max-width: 92vw;
+    width: min(390px, 100vw);
+    max-width: 100vw;
+    height: 100vh;
+    height: 100dvh;
     z-index: 2147483647;
     background: #ffffff;
     pointer-events: auto;

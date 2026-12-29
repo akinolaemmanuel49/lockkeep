@@ -212,7 +212,7 @@ export function MembersScreen() {
                   </div>
                   {canManage && member.role !== "owner" && !isSelf ? (
                     <Select
-                      style={{ width: 150 }}
+                      style={{ flex: "0 1 140px", minWidth: 110 }}
                       value={member.role}
                       disabled={busyId === member.profileId}
                       onChange={(e) =>

@@ -95,11 +95,11 @@ export function MetricsScreen() {
             Live runtime, HTTP, and storage telemetry for both LockKeep services.
           </div>
         </div>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row wrap" style={{ gap: 8 }}>
           <Select
             value={String(intervalSec)}
             onChange={(e) => setIntervalSec(Number(e.target.value))}
-            style={{ width: 150 }}
+            style={{ flex: "1 1 140px", maxWidth: 180 }}
           >
             <option value="0">Auto-refresh: Off</option>
             <option value="5">Every 5s</option>
@@ -128,13 +128,7 @@ export function MetricsScreen() {
           <Spinner label="Loading metrics…" />
         </div>
       ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))",
-            gap: 16,
-          }}
-        >
+        <div className="metrics-grid">
           {personal && <ServiceCard metrics={personal} />}
           {org && <ServiceCard metrics={org} />}
         </div>
@@ -156,13 +150,7 @@ function ServiceCard({ metrics }: { metrics: ResourceMetrics }) {
         }
       />
       <div className="card-body stack-lg">
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-            gap: 12,
-          }}
-        >
+        <div className="metrics-stat-grid">
           <Stat label="Uptime" value={formatUptime(metrics.uptimeSeconds)} />
           <Stat label="Heap in use" value={formatBytes(metrics.memory.heapInuseBytes)} hint={`Sys ${formatBytes(metrics.memory.sysBytes)}`} />
           <Stat

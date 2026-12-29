@@ -70,6 +70,7 @@ export function VaultScreen() {
   const [editing, setEditing] = useState<DecryptedItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [mobilePane, setMobilePane] = useState<"list" | "detail">("list");
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem("lockkeep.personal.sidebarCollapsed") === "1";
@@ -222,7 +223,14 @@ export function VaultScreen() {
           <IconButton
             icon={sidebarCollapsed ? "chevronRight" : "chevronLeft"}
             label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="desktop-only"
             onClick={toggleSidebarCollapsed}
+          />
+          <IconButton
+            icon="x"
+            label="Close navigation"
+            className="mobile-only"
+            onClick={() => setSidebarOpen(false)}
           />
         </div>
 
@@ -238,6 +246,7 @@ export function VaultScreen() {
               }
               onClick={() => {
                 setFilter(item.filter);
+                setMobilePane("list");
                 setSidebarOpen(false);
               }}
             >
@@ -263,6 +272,7 @@ export function VaultScreen() {
               }
               onClick={() => {
                 setFilter({ kind: "type", type: t.type });
+                setMobilePane("list");
                 setSidebarOpen(false);
               }}
             >
@@ -284,6 +294,7 @@ export function VaultScreen() {
           aria-current={filter.kind === "health" ? "page" : undefined}
           onClick={() => {
             setFilter({ kind: "health" });
+            setMobilePane("list");
             setSidebarOpen(false);
           }}
         >
@@ -301,6 +312,7 @@ export function VaultScreen() {
           aria-current={filter.kind === "archive" ? "page" : undefined}
           onClick={() => {
             setFilter({ kind: "archive" });
+            setMobilePane("list");
             setSidebarOpen(false);
           }}
         >
@@ -343,11 +355,10 @@ export function VaultScreen() {
           <IconButton
             icon="menu"
             label="Open navigation"
-            className="hide-mobile"
-            style={{ display: "none" }}
+            className="mobile-only"
             onClick={() => setSidebarOpen((v) => !v)}
           />
-          <div style={{ position: "relative", flex: "0 1 360px" }}>
+          <div style={{ position: "relative", flex: "1 1 140px", maxWidth: 360, minWidth: 0 }}>
             <Icon
               name="search"
               size={15}
@@ -367,15 +378,15 @@ export function VaultScreen() {
               aria-label="Search vault"
             />
           </div>
-          <div className="spacer" />
+          <div className="spacer desktop-only" />
           <CornerToggle />
           <ThemeToggleButton />
           <Button variant="primary" icon="plus" onClick={openNew}>
-            New item
+            <span className="hide-mobile">New item</span>
           </Button>
         </header>
 
-        <div className="vault-shell">
+        <div className="vault-shell" data-mobile-view={mobilePane}>
           {filter.kind === "health" ? (
             <section className="vault-detail" style={{ gridColumn: "1 / -1" }}>
               <PasswordHealthView
@@ -433,7 +444,10 @@ export function VaultScreen() {
                       type="button"
                       className="list-row"
                       aria-selected={selected?.id === item.id}
-                      onClick={() => setSelectedId(item.id)}
+                      onClick={() => {
+                        setSelectedId(item.id);
+                        setMobilePane("detail");
+                      }}
                     >
                       <span className={`type-dot type-${item.type}`} />
                       <span className="grow" style={{ minWidth: 0 }}>
@@ -457,6 +471,16 @@ export function VaultScreen() {
           </section>
 
           <section className="vault-detail">
+            <div className="mobile-only" style={{ marginBottom: 12 }}>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="chevronLeft"
+                onClick={() => setMobilePane("list")}
+              >
+                All items
+              </Button>
+            </div>
             {selected ? (
               <ItemDetail
                 key={selected.id}
