@@ -924,7 +924,10 @@ export function SecretDialog({
   const submit = async () => {
     if (!slug) return;
     setError(null);
-    const cleanPath = path.trim().replace(/^\/+|\/+$/g, "");
+    let cleanPath = path.trim().replace(/^\/+/, "");
+    while (cleanPath.endsWith("/")) {
+      cleanPath = cleanPath.slice(0, -1);
+    }
     if (!editing && !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(cleanPath)) {
       setError(
         "Path must start with a letter or number and may contain letters, numbers, ., _, - and /.",

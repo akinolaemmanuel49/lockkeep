@@ -546,7 +546,17 @@ function InviteDialog({
 
   const submit = async () => {
     if (!current) return;
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
+    const normalizedEmail = email.trim().toLowerCase();
+    const atIndex = normalizedEmail.indexOf("@");
+    const dotIndex = normalizedEmail.indexOf(".", atIndex + 1);
+    const validEmail =
+      atIndex > 0 &&
+      atIndex === normalizedEmail.lastIndexOf("@") &&
+      dotIndex > atIndex + 1 &&
+      dotIndex < normalizedEmail.length - 1 &&
+      !normalizedEmail.includes(" ") &&
+      normalizedEmail === email.trim();
+    if (!validEmail) {
       setError("Enter a valid email address.");
       return;
     }

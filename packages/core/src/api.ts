@@ -126,7 +126,7 @@ export class HttpClient {
   private refreshing: Promise<void> | null = null;
 
   constructor(opts: ClientOptions) {
-    this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
+    this.baseUrl = opts.baseUrl.replace(/\/$/, "");
     this.tokens = opts.tokens;
     this.fetchImpl = opts.fetchImpl ?? fetch.bind(globalThis);
     this.credentials = opts.credentials;
