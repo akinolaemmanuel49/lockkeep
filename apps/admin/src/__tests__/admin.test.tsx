@@ -36,6 +36,7 @@ describe("apps/admin", () => {
       numGoroutine: 12,
       memory: {
         allocBytes: 1024 * 1024,
+        totalAllocBytes: 2048 * 1024,
         heapInuseBytes: 1024 * 1024,
         sysBytes: 4 * 1024 * 1024,
         numGc: 3,
@@ -52,6 +53,8 @@ describe("apps/admin", () => {
         dataSizeBytes: 2048,
         indexSizeBytes: 512,
         storageSizeBytes: 4096,
+        fsUsedBytes: 10240,
+        fsTotalBytes: 102400,
         pingLatencyMs: 1.2,
         collections: 5,
       },
