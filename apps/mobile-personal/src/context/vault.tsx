@@ -10,7 +10,6 @@ import {
 import {
   decryptItem,
   decryptItems,
-  deriveKeys,
   encryptFields,
   exportVaultKey,
   generateSaltHex,
@@ -20,6 +19,7 @@ import {
   type ItemFields,
   type VaultItemType,
 } from "@lockkeep/core";
+import { deriveKeysFast, KdfWorkerHost } from "../lib/kdf-worker";
 import { useSession } from "./session";
 import {
   clearBiometricVaultKey,
@@ -33,6 +33,7 @@ interface VaultContextValue {
   locked: boolean;
   items: DecryptedItem[];
   loading: boolean;
+  busyStage: string | null;
   biometricReady: boolean;
   biometricEnabled: boolean;
   unlockWithPassword: (
@@ -69,6 +70,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [vaultKey, setVaultKey] = useState<CryptoKey | null>(null);
   const [items, setItems] = useState<DecryptedItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [busyStage, setBusyStage] = useState<string | null>(null);
   const [biometricReady, setBiometricReady] = useState(false);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
 
@@ -111,20 +113,28 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   const unlockWithPassword = useCallback(
     async (masterPassword: string, enableBiometric = false) => {
-      const kdf = await client.getKDF();
-      const { encryptionKey, verificationHash } = await deriveKeys(
-        masterPassword,
-        kdf,
-        { extractable: enableBiometric },
-      );
-      const res = await client.verifyVault(verificationHash);
-      const decrypted = await decryptItems(res.items, encryptionKey);
-      setItems(decrypted);
-      setVaultKey(encryptionKey);
-      if (enableBiometric && biometricReady) {
-        const hex = await exportVaultKey(encryptionKey);
-        await saveBiometricVaultKey(hex);
-        setBiometricEnabled(true);
+      try {
+        setBusyStage("Fetching KDF parameters…");
+        const kdf = await client.getKDF();
+        setBusyStage("Deriving master key…");
+        const { encryptionKey, verificationHash } = await deriveKeysFast(
+          masterPassword,
+          kdf,
+          { extractable: enableBiometric },
+        );
+        setBusyStage("Verifying vault…");
+        const res = await client.verifyVault(verificationHash);
+        setBusyStage("Decrypting items…");
+        const decrypted = await decryptItems(res.items, encryptionKey);
+        setItems(decrypted);
+        setVaultKey(encryptionKey);
+        if (enableBiometric && biometricReady) {
+          const hex = await exportVaultKey(encryptionKey);
+          await saveBiometricVaultKey(hex);
+          setBiometricEnabled(true);
+        }
+      } finally {
+        setBusyStage(null);
       }
     },
     [client, biometricReady],
@@ -141,21 +151,28 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   const setupNewVault = useCallback(
     async (masterPassword: string, enableBiometric = false) => {
-      const policy = await client.cryptoPolicy();
-      const kdf = { ...policy.kdfParams, salt: generateSaltHex() };
-      const { encryptionKey, verificationHash } = await deriveKeys(
-        masterPassword,
-        kdf,
-        { extractable: enableBiometric },
-      );
-      await client.setupVault({ kdfParams: kdf, verificationHash });
-      await refreshMe();
-      setVaultKey(encryptionKey);
-      setItems([]);
-      if (enableBiometric && biometricReady) {
-        const hex = await exportVaultKey(encryptionKey);
-        await saveBiometricVaultKey(hex);
-        setBiometricEnabled(true);
+      try {
+        setBusyStage("Fetching crypto policy…");
+        const policy = await client.cryptoPolicy();
+        const kdf = { ...policy.kdfParams, salt: generateSaltHex() };
+        setBusyStage("Deriving master key…");
+        const { encryptionKey, verificationHash } = await deriveKeysFast(
+          masterPassword,
+          kdf,
+          { extractable: enableBiometric },
+        );
+        setBusyStage("Creating vault…");
+        await client.setupVault({ kdfParams: kdf, verificationHash });
+        await refreshMe();
+        setVaultKey(encryptionKey);
+        setItems([]);
+        if (enableBiometric && biometricReady) {
+          const hex = await exportVaultKey(encryptionKey);
+          await saveBiometricVaultKey(hex);
+          setBiometricEnabled(true);
+        }
+      } finally {
+        setBusyStage(null);
       }
     },
     [client, refreshMe, biometricReady],
@@ -258,6 +275,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       locked: vaultKey === null,
       items,
       loading,
+      busyStage,
       biometricReady,
       biometricEnabled,
       unlockWithPassword,
@@ -276,6 +294,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       vaultKey,
       items,
       loading,
+      busyStage,
       biometricReady,
       biometricEnabled,
       unlockWithPassword,
@@ -293,7 +312,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <VaultContext.Provider value={value}>{children}</VaultContext.Provider>
+    <VaultContext.Provider value={value}>
+      <KdfWorkerHost />
+      {children}
+    </VaultContext.Provider>
   );
 }
 

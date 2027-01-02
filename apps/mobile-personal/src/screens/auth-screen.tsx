@@ -45,7 +45,7 @@ export function AuthScreen() {
 }
 
 export function OnboardingScreen() {
-  const { setupNewVault, biometricReady } = useVault();
+  const { setupNewVault, biometricReady, busyStage } = useVault();
   const { logout } = useSession();
   const { colors } = useTheme();
   const [master, setMaster] = useState("");
@@ -110,6 +110,11 @@ export function OnboardingScreen() {
           onPress={() => void submit()}
           loading={busy}
         />
+        {busy && busyStage && (
+          <Text style={{ color: colors.textMuted, fontSize: 13, textAlign: "center" }}>
+            {busyStage}
+          </Text>
+        )}
         <PrimaryButton
           title="Sign out"
           variant="secondary"
@@ -126,6 +131,7 @@ export function UnlockScreen() {
     unlockWithBiometrics,
     biometricReady,
     biometricEnabled,
+    busyStage,
   } = useVault();
   const { me, logout } = useSession();
   const { colors } = useTheme();
@@ -194,6 +200,11 @@ export function UnlockScreen() {
           onPress={() => void unlock()}
           loading={busy}
         />
+        {busy && busyStage && (
+          <Text style={{ color: colors.textMuted, fontSize: 13, textAlign: "center" }}>
+            {busyStage}
+          </Text>
+        )}
         <PrimaryButton
           title="Sign out"
           variant="secondary"
