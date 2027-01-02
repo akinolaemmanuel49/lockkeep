@@ -6,7 +6,9 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -28,6 +30,15 @@ func NewWithHealth(allowedOrigins []string, healthCheck func(context.Context) er
 func NewWithMetrics(allowedOrigins []string, healthCheck func(context.Context) error) (*gin.Engine, *httpapi.MetricsCollector) {
 	metrics := httpapi.NewMetricsCollector()
 	r := gin.New()
+	var trustedProxies []string
+	if raw := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); raw != "" {
+		for _, p := range strings.Split(raw, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				trustedProxies = append(trustedProxies, p)
+			}
+		}
+	}
+	_ = r.SetTrustedProxies(trustedProxies)
 	r.Use(gin.Logger(), gin.Recovery())
 	r.Use(metrics.Middleware())
 	r.Use(httpapi.SecurityHeaders())

@@ -100,6 +100,15 @@ export async function decryptEncryptedVault(
   return parsed.items;
 }
 
+const VALID_ITEM_TYPES = new Set([
+  "login",
+  "payment_card",
+  "secure_note",
+  "identity",
+  "api_key",
+  "ssh_key",
+]);
+
 export function parseImportJSON(raw: string): PortableItem[] {
   const parsed = JSON.parse(raw) as Partial<PlaintextVaultExport> | PortableItem[];
   const list = Array.isArray(parsed) ? parsed : parsed.items;
@@ -107,7 +116,14 @@ export function parseImportJSON(raw: string): PortableItem[] {
     throw new Error("Expected a LockKeep JSON export");
   }
   return list
-    .filter((i) => i && typeof i.name === "string" && i.fields && i.type)
+    .filter(
+      (i) =>
+        i &&
+        typeof i.name === "string" &&
+        i.fields &&
+        typeof i.type === "string" &&
+        VALID_ITEM_TYPES.has(i.type),
+    )
     .map((i) => ({
       type: i.type,
       name: i.name.trim(),

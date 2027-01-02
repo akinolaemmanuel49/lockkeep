@@ -369,6 +369,9 @@ func (s *Service) DeleteSyncTarget(ctx context.Context, profileID bson.ObjectID,
 	if err := s.store.DeleteSyncTarget(ctx, target.ID); err != nil {
 		return err
 	}
+	s.syncLocksMu.Lock()
+	delete(s.syncLocks, target.ID)
+	s.syncLocksMu.Unlock()
 	s.audit(ctx, &org.ID, &profileID, "ci_sync.delete", "sync_target", target.ID.Hex(), bson.M{
 		"project": p.Slug,
 		"repo":    target.Repo,
@@ -417,6 +420,10 @@ func (s *Service) executeSyncTarget(ctx context.Context, org *domain.Organizatio
 	mu := s.lockForTarget(target.ID)
 	mu.Lock()
 	defer mu.Unlock()
+
+	if fresh, err := s.store.FindSyncTargetByID(ctx, target.ID, p.ID); err == nil && fresh != nil {
+		target = fresh
+	}
 
 	provider, ok := s.syncProviders[target.Provider]
 	if !ok {

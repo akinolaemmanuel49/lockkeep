@@ -33,11 +33,32 @@ export function getConfiguredApiUrl(): string {
   return DEFAULT_PERSONAL_API_URL;
 }
 
+export function isAllowedApiUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === "https:") return true;
+    if (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function setConfiguredApiUrl(url: string): void {
   const clean = stripTrailingSlashes(url.trim());
   if (!clean) {
     localStorage.removeItem(API_URL_STORAGE_KEY);
   } else {
+    if (!isAllowedApiUrl(clean)) {
+      throw new Error(
+        "API URL must use https:// (http:// is only allowed for localhost or 127.0.0.1).",
+      );
+    }
     localStorage.setItem(API_URL_STORAGE_KEY, clean);
   }
   currentApi = new PersonalClient({

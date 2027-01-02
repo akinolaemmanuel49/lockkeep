@@ -483,6 +483,7 @@ function createAutofillController() {
   }
 
   function handleTrigger(event: Event): void {
+    if (!event.isTrusted) return;
     const target = event.target instanceof Element ? event.target : null;
     if (host && target === host) return;
     if (!isLoginInput(target)) {
@@ -522,6 +523,7 @@ function createAutofillController() {
   document.addEventListener(
     "keydown",
     (e) => {
+      if (!e.isTrusted) return;
       if (!menu || menu.hidden) return;
       if (e.key === "Escape") {
         e.preventDefault();

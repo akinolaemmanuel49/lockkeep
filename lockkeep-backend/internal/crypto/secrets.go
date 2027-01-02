@@ -39,6 +39,9 @@ func Open(dek, ciphertext, nonce, aad []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(nonce) != gcm.NonceSize() {
+		return nil, ErrCiphertextTampered
+	}
 	plaintext, err := gcm.Open(nil, nonce, ciphertext, aad)
 	if err != nil {
 		return nil, ErrCiphertextTampered

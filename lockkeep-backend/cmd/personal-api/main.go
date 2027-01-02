@@ -53,7 +53,7 @@ func main() {
 		v1.POST("/auth/login", authRateLimit, handler.Login)
 		v1.POST("/auth/login/mfa", authRateLimit, handler.LoginMFA)
 		v1.POST("/auth/refresh", authRateLimit, handler.Refresh)
-		v1.POST("/auth/logout", handler.Logout)
+		v1.POST("/auth/logout", authRateLimit, handler.Logout)
 		v1.GET("/crypto-policy", handler.CryptoPolicy)
 		v1.GET("/ui-settings", adminHandler.GetUISettings)
 

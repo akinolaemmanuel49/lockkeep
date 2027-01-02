@@ -108,6 +108,9 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (*AuthResult, 
 	if len(in.Password) < 8 {
 		return nil, ErrPasswordTooShort
 	}
+	if len(in.Password) > 72 {
+		return nil, ErrInvalidInput
+	}
 	if in.DisplayName == "" {
 		in.DisplayName = strings.Split(in.Email, "@")[0]
 	}
@@ -157,12 +160,37 @@ type LoginInput struct {
 	Password string `json:"password"`
 }
 
+var dummyPasswordHash []byte
+
+func init() {
+	buf := make([]byte, 32)
+	_, _ = rand.Read(buf)
+	h, err := bcrypt.GenerateFromPassword(buf, bcrypt.DefaultCost)
+	if err == nil {
+		dummyPasswordHash = h
+	}
+}
+
+func validAvatarURL(raw string) bool {
+	if raw == "" {
+		return true
+	}
+	return strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "http://")
+}
+
+func validKDF(kdf domain.KDFParams) bool {
+	return kdf.Memory >= 16384 && kdf.Memory <= 262144 &&
+		kdf.Iterations >= 2 && kdf.Iterations <= 10 &&
+		kdf.Parallelism >= 1 && kdf.Parallelism <= 8
+}
+
 func (s *Service) Login(ctx context.Context, in LoginInput) (*AuthResult, error) {
 	account, err := s.store.FindAccountByEmail(ctx, normalizeEmail(in.Email))
 	if err != nil {
 		return nil, err
 	}
 	if account == nil || account.Status != domain.AccountStatusActive {
+		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(in.Password))
 		return nil, ErrInvalidCredentials
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(account.PasswordHash), []byte(in.Password)); err != nil {
@@ -377,7 +405,11 @@ func (s *Service) UpdateMe(ctx context.Context, profileID bson.ObjectID, in Upda
 		set["display_name"] = name
 	}
 	if in.AvatarURL != nil {
-		set["avatar_url"] = *in.AvatarURL
+		avatar := strings.TrimSpace(*in.AvatarURL)
+		if !validAvatarURL(avatar) {
+			return nil, ErrInvalidInput
+		}
+		set["avatar_url"] = avatar
 	}
 	if len(set) == 0 {
 		return s.store.FindProfileByID(ctx, profileID)
@@ -406,6 +438,9 @@ func (s *Service) ChangePassword(ctx context.Context, accountID bson.ObjectID, i
 	}
 	if len(in.NewPassword) < 8 {
 		return ErrPasswordTooShort
+	}
+	if len(in.NewPassword) > 72 {
+		return ErrInvalidInput
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(in.NewPassword), bcrypt.DefaultCost)
 	if err != nil {
@@ -593,6 +628,9 @@ func (s *Service) SetupVault(ctx context.Context, profileID bson.ObjectID, in Se
 	if in.KDF.Algorithm == "" {
 		in.KDF.Algorithm = "argon2id"
 	}
+	if !validKDF(in.KDF) {
+		return ErrInvalidInput
+	}
 	vault, err := s.store.FindVault(ctx, profileID)
 	if err != nil {
 		return err
@@ -641,6 +679,9 @@ func (s *Service) RotateVault(ctx context.Context, profileID bson.ObjectID, in R
 	if in.KDF.Algorithm == "" {
 		in.KDF.Algorithm = "argon2id"
 	}
+	if !validKDF(in.KDF) {
+		return ErrInvalidInput
+	}
 
 	existingItems, err := s.store.ListVaultItems(ctx, profileID)
 	if err != nil {
@@ -651,14 +692,22 @@ func (s *Service) RotateVault(ctx context.Context, profileID bson.ObjectID, in R
 		byID[item.ID.Hex()] = item
 	}
 
+	seen := make(map[string]struct{}, len(in.Items))
 	toUpdate := make([]domain.VaultItem, 0, len(in.Items))
 	for _, rotated := range in.Items {
+		if _, dup := seen[rotated.ID]; dup {
+			return ErrInvalidInput
+		}
 		item, ok := byID[rotated.ID]
 		if !ok || rotated.Secret.Ciphertext == "" {
 			return ErrInvalidInput
 		}
+		seen[rotated.ID] = struct{}{}
 		item.Secret = rotated.Secret
 		toUpdate = append(toUpdate, item)
+	}
+	if len(seen) != len(existingItems) {
+		return ErrInvalidInput
 	}
 
 	for i := range toUpdate {

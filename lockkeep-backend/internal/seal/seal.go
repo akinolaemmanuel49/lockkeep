@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 
 	appcrypto "github.com/akinolaemmanuel49/lockkeep-backend/internal/crypto"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -53,11 +54,13 @@ func NewRing(keys map[int][]byte, currentVersion int) (*Sealer, error) {
 		return New(nil)
 	}
 	if _, ok := copied[currentVersion]; !ok {
+		maxVer := 0
 		for v := range copied {
-			if v > currentVersion {
-				currentVersion = v
+			if v > maxVer {
+				maxVer = v
 			}
 		}
+		currentVersion = maxVer
 	}
 	return &Sealer{
 		keys:           copied,
@@ -90,7 +93,7 @@ func (s *Sealer) pathKey(keyVersion int, orgID, pathID bson.ObjectID) ([]byte, e
 
 // aad binds ciphertext to (org, secret path, version).
 func aad(orgID, pathID bson.ObjectID, version int) []byte {
-	return []byte(orgID.Hex() + "|" + pathID.Hex() + "|" + itoa(version))
+	return []byte(orgID.Hex() + "|" + pathID.Hex() + "|" + strconv.Itoa(version))
 }
 
 func (s *Sealer) SealJSON(orgID, pathID bson.ObjectID, version int, value any) (ciphertext, nonce []byte, err error) {
@@ -155,18 +158,4 @@ func (s *Sealer) OpenBytes(purpose string, id bson.ObjectID, ciphertext, nonce [
 		return nil, err
 	}
 	return appcrypto.Open(key, ciphertext, nonce, []byte(purpose+"|"+id.Hex()))
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[i:])
 }

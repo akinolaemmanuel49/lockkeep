@@ -128,7 +128,7 @@ export default defineBackground(() => {
         void (async () => {
           try {
             const list = await readCaptures();
-            const url = message.url;
+            const url = sender.url ?? message.url;
             const duplicate = list.find(
               (c) => c.url === url && c.username === message.username,
             );
@@ -219,7 +219,11 @@ export default defineBackground(() => {
       }
 
       if (message?.type === "LK_QUERY_LOGINS") {
-        const tabUrl = sender.tab?.url ?? "";
+        if (sender.frameId !== undefined && sender.frameId !== 0) {
+          sendResponse({ unlocked: false, logins: [] as AutofillCandidate[] });
+          return false;
+        }
+        const tabUrl = sender.url ?? sender.tab?.url ?? "";
         void (async () => {
           const session = await readSession(false);
           if (!session) {
@@ -240,7 +244,11 @@ export default defineBackground(() => {
       }
 
       if (message?.type === "LK_GET_CREDENTIAL") {
-        const tabUrl = sender.tab?.url ?? "";
+        if (sender.frameId !== undefined && sender.frameId !== 0) {
+          sendResponse({ ok: false });
+          return false;
+        }
+        const tabUrl = sender.url ?? sender.tab?.url ?? "";
         void (async () => {
           const session = await readSession(true);
           if (!session) {

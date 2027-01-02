@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +16,11 @@ func SecurityHeaders() gin.HandlerFunc {
 		c.Header("X-Frame-Options", "DENY")
 		c.Header("Referrer-Policy", "no-referrer")
 		c.Header("Cache-Control", "no-store")
+		c.Header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		c.Header("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+		if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+			c.Header("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+		}
 		c.Next()
 	}
 }
@@ -39,6 +45,7 @@ func RateLimit(requestsPerMinute int, burst int) gin.HandlerFunc {
 	if requestsPerMinute <= 0 || burst <= 0 {
 		return func(c *gin.Context) { c.Next() }
 	}
+	const maxClients = 10000
 	ratePerSec := float64(requestsPerMinute) / 60.0
 	var (
 		mu      sync.Mutex
@@ -53,10 +60,19 @@ func RateLimit(requestsPerMinute int, burst int) gin.HandlerFunc {
 		now := time.Now()
 
 		mu.Lock()
-		if now.Sub(lastGC) > 5*time.Minute {
+		if now.Sub(lastGC) > 5*time.Minute || len(clients) >= maxClients {
 			for k, b := range clients {
 				if now.Sub(b.lastSeen) > 10*time.Minute {
 					delete(clients, k)
+				}
+			}
+			// If still at cap, evict oldest entries to prevent unbounded memory growth.
+			if len(clients) >= maxClients {
+				for k := range clients {
+					delete(clients, k)
+					if len(clients) < maxClients/2 {
+						break
+					}
 				}
 			}
 			lastGC = now
