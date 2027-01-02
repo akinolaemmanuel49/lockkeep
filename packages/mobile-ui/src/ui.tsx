@@ -23,14 +23,25 @@ export function PrimaryButton({
   disabled?: boolean;
   variant?: "primary" | "secondary" | "danger";
 }) {
-  const { colors, radius } = useTheme();
+  const { colors, radiusSm } = useTheme();
   const bg =
+    variant === "danger"
+      ? colors.dangerWeak
+      : variant === "secondary"
+        ? colors.surface
+        : colors.accent;
+  const fg =
     variant === "danger"
       ? colors.danger
       : variant === "secondary"
-        ? colors.surfaceAlt
+        ? colors.text
+        : colors.accentText;
+  const borderColor =
+    variant === "danger"
+      ? colors.danger
+      : variant === "secondary"
+        ? colors.borderStrong
         : colors.accent;
-  const fg = variant === "secondary" ? colors.text : colors.accentText;
 
   return (
     <Pressable
@@ -40,10 +51,10 @@ export function PrimaryButton({
         styles.button,
         {
           backgroundColor: bg,
-          borderRadius: radius,
+          borderRadius: radiusSm,
+          borderColor,
+          borderWidth: 1,
           opacity: disabled || loading ? 0.55 : pressed ? 0.85 : 1,
-          borderColor: variant === "secondary" ? colors.border : "transparent",
-          borderWidth: variant === "secondary" ? 1 : 0,
         },
       ]}
     >
@@ -75,7 +86,7 @@ export function InputField({
   keyboardType?: KeyboardTypeOptions;
   multiline?: boolean;
 }) {
-  const { colors, radius } = useTheme();
+  const { colors, radiusSm } = useTheme();
   return (
     <View style={styles.field}>
       <Text style={[styles.label, { color: colors.textMuted }]}>{label}</Text>
@@ -83,7 +94,7 @@ export function InputField({
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={colors.textMuted}
+        placeholderTextColor={colors.textSubtle}
         secureTextEntry={secureTextEntry}
         autoCapitalize={autoCapitalize}
         keyboardType={keyboardType}
@@ -92,10 +103,10 @@ export function InputField({
           styles.input,
           {
             backgroundColor: colors.surface,
-            borderColor: colors.border,
+            borderColor: colors.borderStrong,
             color: colors.text,
-            borderRadius: radius,
-            minHeight: multiline ? 84 : 44,
+            borderRadius: radiusSm,
+            minHeight: multiline ? 84 : 42,
             textAlignVertical: multiline ? "top" : "center",
           },
         ]}
@@ -111,7 +122,8 @@ export function Card({
   children: ReactNode;
   onPress?: () => void;
 }) {
-  const { colors, radius } = useTheme();
+  const { colors, radiusCard, density } = useTheme();
+  const pad = density === "compact" ? 12 : 16;
   const content = (
     <View
       style={[
@@ -119,7 +131,8 @@ export function Card({
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
-          borderRadius: radius,
+          borderRadius: radiusCard,
+          padding: pad,
         },
       ]}
     >
@@ -136,31 +149,30 @@ export function Card({
 
 const styles = StyleSheet.create({
   button: {
-    height: 46,
+    height: 42,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
   },
   buttonText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: "600",
   },
   field: {
-    gap: 6,
+    gap: 5,
   },
   label: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: "500",
   },
   input: {
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 15,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    fontSize: 14,
   },
   card: {
     borderWidth: 1,
-    padding: 14,
-    gap: 8,
+    gap: 10,
   },
 });

@@ -3,9 +3,11 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  View,
 } from "react-native";
 import { errorMessage } from "@lockkeep/core";
 import { useTheme } from "./theme";
@@ -14,6 +16,7 @@ import { Card, InputField, PrimaryButton } from "./ui";
 export function MobileAuthCard({
   title,
   subtitle,
+  footerNote,
   onLogin,
   onLoginMfa,
   onRegister,
@@ -23,6 +26,7 @@ export function MobileAuthCard({
 }: {
   title: string;
   subtitle: string;
+  footerNote?: string;
   onLogin: (
     email: string,
     password: string,
@@ -37,7 +41,7 @@ export function MobileAuthCard({
   hideServerLabel?: string;
   renderServerConfig?: () => ReactNode;
 }) {
-  const { colors } = useTheme();
+  const { colors, radiusSm } = useTheme();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -71,25 +75,100 @@ export function MobileAuthCard({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <ScrollView contentContainerStyle={styles.container}>
-        <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
-        <Text style={[styles.sub, { color: colors.textMuted }]}>{subtitle}</Text>
-
         <Card>
+          <View style={styles.brandRow}>
+            <View
+              style={[
+                styles.brandMark,
+                { backgroundColor: colors.accent, borderRadius: radiusSm },
+              ]}
+            >
+              <Text style={[styles.brandGlyph, { color: colors.accentText }]}>
+                LK
+              </Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.brandName, { color: colors.text }]}>
+                {title}
+              </Text>
+              <Text style={[styles.brandSub, { color: colors.textMuted }]}>
+                {subtitle}
+              </Text>
+            </View>
+          </View>
+
+          {!mfaToken && (
+            <View
+              style={[
+                styles.tabs,
+                {
+                  backgroundColor: colors.surfaceAlt,
+                  borderColor: colors.border,
+                  borderRadius: radiusSm,
+                },
+              ]}
+            >
+              <Pressable
+                onPress={() => setMode("login")}
+                style={[
+                  styles.tab,
+                  {
+                    backgroundColor:
+                      mode === "login" ? colors.surface : "transparent",
+                    borderRadius: radiusSm,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabText,
+                    { color: mode === "login" ? colors.text : colors.textMuted },
+                  ]}
+                >
+                  Sign in
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setMode("register")}
+                style={[
+                  styles.tab,
+                  {
+                    backgroundColor:
+                      mode === "register" ? colors.surface : "transparent",
+                    borderRadius: radiusSm,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabText,
+                    {
+                      color:
+                        mode === "register" ? colors.text : colors.textMuted,
+                    },
+                  ]}
+                >
+                  Create account
+                </Text>
+              </Pressable>
+            </View>
+          )}
+
           {mfaToken ? (
             <>
               <InputField
                 label="Verification code"
                 value={mfaCode}
                 onChangeText={setMfaCode}
-                placeholder="123456 or recovery code"
+                placeholder="123456 or XXXXX-XXXXX"
               />
               <PrimaryButton
-                title="Verify & Sign in"
+                title="Verify & sign in"
                 onPress={() => void submit()}
                 loading={busy}
               />
               <PrimaryButton
-                title="Back"
+                title="Back to sign in"
                 variant="secondary"
                 onPress={() => {
                   setMfaToken(null);
@@ -120,25 +199,20 @@ export function MobileAuthCard({
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry
-                placeholder="Minimum 8 characters"
+                placeholder="At least 8 characters"
               />
               <PrimaryButton
                 title={mode === "login" ? "Sign in" : "Create account"}
                 onPress={() => void submit()}
                 loading={busy}
               />
-              <PrimaryButton
-                title={
-                  mode === "login"
-                    ? "Need an account? Register"
-                    : "Already have an account? Sign in"
-                }
-                variant="secondary"
-                onPress={() =>
-                  setMode((m) => (m === "login" ? "register" : "login"))
-                }
-              />
             </>
+          )}
+
+          {footerNote && (
+            <Text style={[styles.footerNote, { color: colors.textSubtle }]}>
+              {footerNote}
+            </Text>
           )}
         </Card>
 
@@ -158,7 +232,29 @@ export function MobileAuthCard({
 }
 
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, justifyContent: "center", padding: 20, gap: 16 },
-  title: { fontSize: 27, fontWeight: "700" },
-  sub: { fontSize: 15, lineHeight: 21 },
+  container: { flexGrow: 1, justifyContent: "center", padding: 20, gap: 14 },
+  brandRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  brandMark: {
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  brandGlyph: { fontSize: 13, fontWeight: "800" },
+  brandName: { fontSize: 17, fontWeight: "700" },
+  brandSub: { fontSize: 12.5, lineHeight: 17 },
+  tabs: {
+    flexDirection: "row",
+    borderWidth: 1,
+    padding: 3,
+    gap: 3,
+  },
+  tab: {
+    flex: 1,
+    paddingVertical: 7,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tabText: { fontSize: 13, fontWeight: "600" },
+  footerNote: { fontSize: 11.5, textAlign: "center", paddingTop: 2 },
 });

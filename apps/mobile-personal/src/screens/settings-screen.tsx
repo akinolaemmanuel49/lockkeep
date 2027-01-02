@@ -1,5 +1,5 @@
 import { Alert, ScrollView, StyleSheet, Text } from "react-native";
-import { AppearanceCard, Card, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
+import { Card, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
 import { useSession } from "../context/session";
 import { useVault } from "../context/vault";
 
@@ -21,8 +21,6 @@ export function SettingsScreen() {
           Server: {apiUrl}
         </Text>
       </Card>
-
-      <AppearanceCard />
 
       <Card>
         <Text style={[styles.heading, { color: colors.text }]}>Security</Text>

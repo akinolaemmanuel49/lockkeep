@@ -917,7 +917,7 @@ const uiSettingsDocID = "ui"
 func defaultPlatformUISettings() *domain.PlatformUISettings {
 	return &domain.PlatformUISettings{
 		ID:           uiSettingsDocID,
-		Corners:      "rounded",
+		Corners:      "sharp",
 		DefaultTheme: "system",
 		Density:      "comfortable",
 	}
@@ -932,7 +932,7 @@ func (s *Store) GetUISettings(ctx context.Context) (*domain.PlatformUISettings, 
 		return nil, err
 	}
 	if doc.Corners == "" {
-		doc.Corners = "rounded"
+		doc.Corners = "sharp"
 	}
 	if doc.DefaultTheme == "" {
 		doc.DefaultTheme = "system"

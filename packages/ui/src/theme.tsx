@@ -47,9 +47,9 @@ function readMode(): ThemeMode {
 }
 
 function readCorners(): CornerStyle {
-  if (typeof localStorage === "undefined") return "rounded";
+  if (typeof localStorage === "undefined") return "sharp";
   const stored = localStorage.getItem(CORNERS_KEY);
-  return stored === "rounded" || stored === "sharp" ? stored : "rounded";
+  return stored === "rounded" || stored === "sharp" ? stored : "sharp";
 }
 
 function readDensity(): DensityMode {
@@ -95,13 +95,14 @@ export function ThemeProvider({
           } | null,
         ) => {
           if (cancelled || !data) return;
-          if (!localStorage.getItem(STORAGE_KEY) && data.defaultTheme) {
+          const forceAdminDefaults = product !== "admin";
+          if ((forceAdminDefaults || !localStorage.getItem(STORAGE_KEY)) && data.defaultTheme) {
             setModeState(data.defaultTheme);
           }
-          if (!localStorage.getItem(CORNERS_KEY) && data.corners) {
+          if ((forceAdminDefaults || !localStorage.getItem(CORNERS_KEY)) && data.corners) {
             setCornersState(data.corners);
           }
-          if (!localStorage.getItem(DENSITY_KEY) && data.density) {
+          if ((forceAdminDefaults || !localStorage.getItem(DENSITY_KEY)) && data.density) {
             setDensityState(data.density);
           }
         },
@@ -110,7 +111,7 @@ export function ThemeProvider({
     return () => {
       cancelled = true;
     };
-  }, [uiSettingsUrl]);
+  }, [uiSettingsUrl, product]);
 
   const resolved = mode === "system" ? system : mode;
 

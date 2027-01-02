@@ -6,7 +6,6 @@ import {
   Field,
   Icon,
   Input,
-  ThemeToggle,
   useToast,
 } from "@lockkeep/ui";
 import { errorMessage } from "@lockkeep/core";
@@ -56,7 +55,6 @@ export function NoOrgScreen() {
           <div className="brand-name">LockKeep</div>
           <div className="brand-sub">For organizations</div>
         </div>
-        <ThemeToggle />
         <Button variant="ghost" icon="logout" onClick={logout}>
           Sign out
         </Button>

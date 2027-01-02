@@ -14,9 +14,6 @@ import {
   ThemeProvider,
   ToastProvider,
   useTheme,
-  type CornerStyle,
-  type DensityMode,
-  type ThemeMode,
 } from "@lockkeep/ui";
 import {
   analyzePasswordHealth,
@@ -1171,7 +1168,6 @@ function SettingsView({
   onSaved: (nextApiUrl: string) => void;
   onBack: () => void;
 }) {
-  const { corners, setCorners, mode, setMode, density, setDensity } = useTheme();
   const [apiUrl, setApiUrl] = useState(() => getConfiguredApiUrl());
 
   const save = (e: FormEvent) => {
@@ -1187,42 +1183,6 @@ function SettingsView({
         <Button size="sm" variant="ghost" onClick={onBack}>
           Back
         </Button>
-      </div>
-
-      <Field label="Corner style">
-        <Select
-          value={corners}
-          onChange={(e) => setCorners(e.target.value as CornerStyle)}
-        >
-          <option value="rounded">Rounded</option>
-          <option value="sharp">Sharp (no rounded edges)</option>
-        </Select>
-      </Field>
-
-      <div className="row" style={{ gap: 8 }}>
-        <div className="grow">
-          <Field label="Theme">
-            <Select
-              value={mode}
-              onChange={(e) => setMode(e.target.value as ThemeMode)}
-            >
-              <option value="system">System</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </Select>
-          </Field>
-        </div>
-        <div className="grow">
-          <Field label="Density">
-            <Select
-              value={density}
-              onChange={(e) => setDensity(e.target.value as DensityMode)}
-            >
-              <option value="comfortable">Comfortable</option>
-              <option value="compact">Compact</option>
-            </Select>
-          </Field>
-        </div>
       </div>
 
       <Field label="Personal API URL" hint={`Default: ${DEFAULT_PERSONAL_API_URL}`}>

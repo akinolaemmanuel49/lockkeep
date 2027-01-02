@@ -18,7 +18,8 @@ export function AuthScreen() {
   return (
     <MobileAuthCard
       title="LockKeep Personal"
-      subtitle="Zero-knowledge vault encrypted on your device."
+      subtitle="Sign in to your vault"
+      footerNote="Zero-knowledge by design"
       onLogin={login}
       onLoginMfa={loginMfa}
       onRegister={register}

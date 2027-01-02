@@ -4,11 +4,9 @@ import {
   Badge,
   Banner,
   Button,
-  CornerToggle,
   Icon,
   IconButton,
   Menu,
-  ThemeToggle,
   useToast,
   type IconName,
 } from "@lockkeep/ui";
@@ -208,8 +206,6 @@ export function Shell({
               {orgName}
             </span>
           </div>
-          <CornerToggle />
-          <ThemeToggle />
           <span className="hide-mobile">
             <Button
               size="sm"

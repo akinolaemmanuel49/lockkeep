@@ -20,7 +20,8 @@ export function AuthScreen() {
   return (
     <MobileAuthCard
       title="LockKeep Organizations"
-      subtitle="Shared team secrets, role-gated access, and versioned audit history."
+      subtitle="Sign in or create an account"
+      footerNote="Server-sealed at rest · Role-gated · Audited"
       serverToggleLabel="Configure server URLs"
       hideServerLabel="Hide server URLs"
       onLogin={login}

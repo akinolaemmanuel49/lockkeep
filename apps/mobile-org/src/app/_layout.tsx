@@ -2,7 +2,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ThemeProvider, useTheme } from "@lockkeep/mobile-ui";
-import { SessionProvider } from "../context/session";
+import { SessionProvider, useSession } from "../context/session";
 import { OrgsProvider } from "../context/orgs";
 
 function AppStack() {
@@ -30,16 +30,26 @@ function AppStack() {
   );
 }
 
+function ThemedRoot() {
+  const { personalUrl } = useSession();
+  return (
+    <ThemeProvider
+      product="org"
+      uiSettingsUrl={`${personalUrl}/ui-settings`}
+    >
+      <OrgsProvider>
+        <AppStack />
+      </OrgsProvider>
+    </ThemeProvider>
+  );
+}
+
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <ThemeProvider>
-        <SessionProvider>
-          <OrgsProvider>
-            <AppStack />
-          </OrgsProvider>
-        </SessionProvider>
-      </ThemeProvider>
+      <SessionProvider>
+        <ThemedRoot />
+      </SessionProvider>
     </SafeAreaProvider>
   );
 }
