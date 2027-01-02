@@ -29,7 +29,8 @@
         {
           "faceIDPermission": "Allow LockKeep Organizations to verify your identity with Face ID."
         }
-      ]
+      ],
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true

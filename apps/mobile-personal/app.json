@@ -29,7 +29,8 @@
         {
           "faceIDPermission": "Allow LockKeep Personal to unlock your vault using Face ID."
         }
-      ]
+      ],
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true

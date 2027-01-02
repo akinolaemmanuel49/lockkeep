@@ -31,7 +31,7 @@ export default function TabsLayout() {
         options={{
           title: "Projects",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="folder-outline" color={color} size={size} />
+            <Ionicons name="folder-outline" color={typeof color === "string" ? color : colors.textMuted} size={size} />
           ),
         }}
       />
@@ -40,7 +40,7 @@ export default function TabsLayout() {
         options={{
           title: "Members",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="people-outline" color={color} size={size} />
+            <Ionicons name="people-outline" color={typeof color === "string" ? color : colors.textMuted} size={size} />
           ),
         }}
       />
@@ -49,7 +49,7 @@ export default function TabsLayout() {
         options={{
           title: "Audit",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="list-outline" color={color} size={size} />
+            <Ionicons name="list-outline" color={typeof color === "string" ? color : colors.textMuted} size={size} />
           ),
         }}
       />
@@ -58,7 +58,7 @@ export default function TabsLayout() {
         options={{
           title: "Settings",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="settings-outline" color={color} size={size} />
+            <Ionicons name="settings-outline" color={typeof color === "string" ? color : colors.textMuted} size={size} />
           ),
         }}
       />

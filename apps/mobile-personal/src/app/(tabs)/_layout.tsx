@@ -31,7 +31,7 @@ export default function TabsLayout() {
         options={{
           title: "Vault",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="shield-checkmark-outline" color={color} size={size} />
+            <Ionicons name="shield-checkmark-outline" color={typeof color === "string" ? color : colors.textMuted} size={size} />
           ),
         }}
       />
@@ -40,7 +40,7 @@ export default function TabsLayout() {
         options={{
           title: "Generator",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="key-outline" color={color} size={size} />
+            <Ionicons name="key-outline" color={typeof color === "string" ? color : colors.textMuted} size={size} />
           ),
         }}
       />
@@ -49,7 +49,7 @@ export default function TabsLayout() {
         options={{
           title: "Health",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="pulse-outline" color={color} size={size} />
+            <Ionicons name="pulse-outline" color={typeof color === "string" ? color : colors.textMuted} size={size} />
           ),
         }}
       />
@@ -58,7 +58,7 @@ export default function TabsLayout() {
         options={{
           title: "Settings",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="settings-outline" color={color} size={size} />
+            <Ionicons name="settings-outline" color={typeof color === "string" ? color : colors.textMuted} size={size} />
           ),
         }}
       />
