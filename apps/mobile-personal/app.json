@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "LockKeep Personal",
+    "slug": "lockkeep-personal",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "lockkeep-personal",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.lockkeep.personal",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Unlock your zero-knowledge LockKeep Personal Vault with Face ID."
+      }
+    },
+    "android": {
+      "package": "com.lockkeep.personal",
+      "permissions": [
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow LockKeep Personal to unlock your vault using Face ID."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
