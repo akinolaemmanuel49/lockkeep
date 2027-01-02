@@ -11,14 +11,17 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.lockkeep.org",
       "infoPlist": {
-        "NSFaceIDUsageDescription": "Verify your identity to access LockKeep Organizations."
+        "NSFaceIDUsageDescription": "Verify your identity to access LockKeep Organizations.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
       "package": "com.lockkeep.org",
       "permissions": [
         "USE_BIOMETRIC",
-        "USE_FINGERPRINT"
+        "USE_FINGERPRINT",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
       ]
     },
     "plugins": [
@@ -34,6 +37,16 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "fb02ab4a-c410-4bf9-8cf2-cc56f1e23a53"
+      }
     }
   }
 }
