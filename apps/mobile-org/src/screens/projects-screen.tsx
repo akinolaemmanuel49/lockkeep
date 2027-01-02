@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { canManageOrg, errorMessage, type Project } from "@lockkeep/core";
-import { Card, InputField, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
+import { Card, InputField, PrimaryButton, truncateText, useTheme } from "@lockkeep/mobile-ui";
 import { useSession } from "../context/session";
 import { useOrgs } from "../context/orgs";
 
@@ -173,11 +173,19 @@ export function ProjectsScreen() {
               })
             }
           >
-            <Text style={[styles.projTitle, { color: colors.text }]}>
-              {item.name}
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={[styles.projTitle, { color: colors.text }]}
+            >
+              {truncateText(item.name, 28)}
             </Text>
-            <Text style={{ color: colors.textMuted, fontSize: 13 }}>
-              {item.description || item.slug}
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={{ color: colors.textMuted, fontSize: 13 }}
+            >
+              {truncateText(item.description || item.slug, 36)}
             </Text>
             {isAdmin && (
               <View style={{ flexDirection: "row", gap: 8, paddingTop: 4 }}>

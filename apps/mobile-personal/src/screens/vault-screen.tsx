@@ -25,7 +25,7 @@ import {
   type ItemFields,
   type VaultItemType,
 } from "@lockkeep/core";
-import { Card, InputField, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
+import { Card, InputField, PrimaryButton, truncateText, useTheme } from "@lockkeep/mobile-ui";
 import { useVault } from "../context/vault";
 import { generateTotpCode } from "../lib/totp";
 
@@ -313,58 +313,82 @@ export function VaultScreen() {
             : null;
           return (
             <Card onPress={() => openDetail(item)}>
-              <View style={styles.itemRow}>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[styles.itemTitle, { color: colors.text }]}>
-                    {item.name}
-                    {item.favorite ? " ★" : ""}
-                  </Text>
-                  <Text style={{ color: colors.textMuted, fontSize: 13 }}>
-                    {typeLabel(item.type)} · {decryptedItemSubtitle(item) || "—"}
+              <View style={styles.cardHeader}>
+                <Text
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                  style={[styles.itemTitle, { color: colors.text, flex: 1 }]}
+                >
+                  {truncateText(item.name, 28)}
+                  {item.favorite ? " ★" : ""}
+                </Text>
+                <View
+                  style={[
+                    styles.typeBadge,
+                    {
+                      backgroundColor: colors.surfaceAlt,
+                      borderColor: colors.border,
+                      borderRadius: radiusSm,
+                    },
+                  ]}
+                >
+                  <Text style={{ color: colors.textMuted, fontSize: 11, fontWeight: "700" }}>
+                    {typeLabel(item.type)}
                   </Text>
                 </View>
-                {rowTotp && (
-                  <Pressable
-                    onPress={() => void copyText("One-time code", rowTotp.code)}
-                    style={[
-                      styles.copyBtn,
-                      {
-                        borderColor: colors.accent,
-                        backgroundColor: colors.accentWeak,
-                        borderRadius: radiusSm,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={{
-                        color: colors.accent,
-                        fontFamily: "monospace",
-                        fontSize: 12,
-                        fontWeight: "700",
-                      }}
-                    >
-                      {rowTotp.code.slice(0, 3)} {rowTotp.code.slice(3)} · {rowTotp.remaining}s
-                    </Text>
-                  </Pressable>
-                )}
-                {copy && (
-                  <Pressable
-                    onPress={() => void copyText(copy.label, copy.value)}
-                    style={[
-                      styles.copyBtn,
-                      {
-                        borderColor: colors.borderStrong,
-                        backgroundColor: colors.surfaceAlt,
-                        borderRadius: radiusSm,
-                      },
-                    ]}
-                  >
-                    <Text style={{ color: colors.text, fontSize: 12, fontWeight: "600" }}>
-                      Copy
-                    </Text>
-                  </Pressable>
-                )}
               </View>
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                style={{ color: colors.textMuted, fontSize: 13 }}
+              >
+                {truncateText(decryptedItemSubtitle(item) || "—", 36)}
+              </Text>
+              {(rowTotp || copy) && (
+                <View style={styles.cardActions}>
+                  {rowTotp && (
+                    <Pressable
+                      onPress={() => void copyText("One-time code", rowTotp.code)}
+                      style={[
+                        styles.copyBtn,
+                        {
+                          borderColor: colors.accent,
+                          backgroundColor: colors.accentWeak,
+                          borderRadius: radiusSm,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: colors.accent,
+                          fontFamily: "monospace",
+                          fontSize: 12,
+                          fontWeight: "700",
+                        }}
+                      >
+                        {rowTotp.code.slice(0, 3)} {rowTotp.code.slice(3)} · {rowTotp.remaining}s
+                      </Text>
+                    </Pressable>
+                  )}
+                  {copy && (
+                    <Pressable
+                      onPress={() => void copyText(copy.label, copy.value)}
+                      style={[
+                        styles.copyBtn,
+                        {
+                          borderColor: colors.borderStrong,
+                          backgroundColor: colors.surfaceAlt,
+                          borderRadius: radiusSm,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: colors.text, fontSize: 12, fontWeight: "600" }}>
+                        Copy {copy.label}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+              )}
             </Card>
           );
         }}
@@ -633,6 +657,23 @@ const styles = StyleSheet.create({
   chipsRow: { gap: 8, paddingVertical: 2 },
   chip: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 7 },
   itemRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  cardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  typeBadge: {
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  cardActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    paddingTop: 4,
+  },
   itemTitle: { fontSize: 16, fontWeight: "600" },
   copyBtn: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8 },
   modalTitle: { fontSize: 24, fontWeight: "700" },

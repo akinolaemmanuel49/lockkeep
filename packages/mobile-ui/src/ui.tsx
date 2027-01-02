@@ -10,6 +10,11 @@ import {
 } from "react-native";
 import { useTheme } from "./theme";
 
+export function truncateText(value: string, maxChars = 32): string {
+  if (value.length <= maxChars) return value;
+  return `${value.slice(0, Math.max(0, maxChars - 3)).trimEnd()}...`;
+}
+
 export function PrimaryButton({
   title,
   onPress,

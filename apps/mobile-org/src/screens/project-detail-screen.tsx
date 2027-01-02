@@ -22,7 +22,7 @@ import {
   type SecretVersionInfo,
   type SecretView,
 } from "@lockkeep/core";
-import { Card, InputField, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
+import { Card, InputField, PrimaryButton, truncateText, useTheme } from "@lockkeep/mobile-ui";
 import { useSession } from "../context/session";
 import { useOrgs } from "../context/orgs";
 import { ProjectCISection } from "./project-ci-section";
@@ -534,10 +534,18 @@ export function ProjectDetailScreen({ projectSlug }: { projectSlug: string }) {
             }
             renderItem={({ item }) => (
               <Card onPress={() => void openSecret(item)}>
-                <Text style={{ color: colors.text, fontWeight: "700", fontSize: 15 }}>
-                  {item.path}
+                <Text
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                  style={{ color: colors.text, fontWeight: "700", fontSize: 15 }}
+                >
+                  {truncateText(item.path, 34)}
                 </Text>
-                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                <Text
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                  style={{ color: colors.textMuted, fontSize: 12 }}
+                >
                   v{item.currentVersion} (latest v{item.latestVersion})
                 </Text>
               </Card>

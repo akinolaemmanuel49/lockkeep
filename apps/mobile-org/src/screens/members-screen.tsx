@@ -9,7 +9,7 @@ import {
   type OrgInvite,
   type OrgRole,
 } from "@lockkeep/core";
-import { Card, InputField, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
+import { Card, InputField, PrimaryButton, truncateText, useTheme } from "@lockkeep/mobile-ui";
 import { useSession } from "../context/session";
 import { useOrgs } from "../context/orgs";
 
@@ -158,11 +158,19 @@ export function MembersScreen() {
           const canEditThis = isAdmin && item.role !== "owner" && !isSelf;
           return (
             <Card>
-              <Text style={{ color: colors.text, fontWeight: "700" }}>
-                {item.displayName} {isSelf ? "(you)" : ""}
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                style={{ color: colors.text, fontWeight: "700" }}
+              >
+                {truncateText(item.displayName, 28)} {isSelf ? "(you)" : ""}
               </Text>
-              <Text style={{ color: colors.textMuted, fontSize: 13 }}>
-                {item.email} · {item.role.toUpperCase()}
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                style={{ color: colors.textMuted, fontSize: 13 }}
+              >
+                {truncateText(item.email, 32)} · {item.role.toUpperCase()}
               </Text>
               {canEditThis && (
                 <View style={{ gap: 8, paddingTop: 4 }}>

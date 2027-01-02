@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { FlatList, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AuditEvent } from "@lockkeep/core";
-import { Card, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
+import { Card, PrimaryButton, truncateText, useTheme } from "@lockkeep/mobile-ui";
 import { useSession } from "../context/session";
 import { useOrgs } from "../context/orgs";
 
@@ -83,12 +83,22 @@ export function AuditScreen() {
         }
         renderItem={({ item }) => (
           <Card>
-            <Text style={{ color: colors.text, fontWeight: "700" }}>
-              {item.action}
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={{ color: colors.text, fontWeight: "700" }}
+            >
+              {truncateText(item.action, 32)}
             </Text>
-            <Text style={{ color: colors.textMuted, fontSize: 13 }}>
-              {item.actorEmail ?? item.actorName ?? "system"} · {item.resourceType}
-              {item.resourceId ? ` (${item.resourceId})` : ""}
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={{ color: colors.textMuted, fontSize: 13 }}
+            >
+              {truncateText(
+                `${item.actorEmail ?? item.actorName ?? "system"} · ${item.resourceType}${item.resourceId ? ` (${item.resourceId})` : ""}`,
+                38,
+              )}
             </Text>
             <Text style={{ color: colors.textSubtle, fontSize: 11 }}>
               {new Date(item.createdAt).toLocaleString()}
