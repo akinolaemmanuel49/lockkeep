@@ -1,159 +1,46 @@
 import { useState } from "react";
+import { Alert, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import {
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from "react-native";
+  Card,
+  InputField,
+  MobileAuthCard,
+  PrimaryButton,
+  useTheme,
+} from "@lockkeep/mobile-ui";
 import { errorMessage } from "@lockkeep/core";
 import { useSession } from "../context/session";
 import { useVault } from "../context/vault";
-import { useTheme } from "../theme";
-import { Card, InputField, PrimaryButton } from "../components/ui";
 
 export function AuthScreen() {
   const { login, loginMfa, register, apiUrl, updateApiUrl } = useSession();
-  const { colors } = useTheme();
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [mfaToken, setMfaToken] = useState<string | null>(null);
-  const [mfaCode, setMfaCode] = useState("");
   const [serverInput, setServerInput] = useState(apiUrl);
-  const [showServer, setShowServer] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async () => {
-    setBusy(true);
-    try {
-      if (mfaToken) {
-        await loginMfa(mfaToken, mfaCode.trim());
-      } else if (mode === "login") {
-        const res = await login(email.trim(), password);
-        if (res.mfaRequired && res.mfaToken) {
-          setMfaToken(res.mfaToken);
-        }
-      } else {
-        await register(email.trim(), password, displayName.trim());
-      }
-    } catch (err) {
-      Alert.alert("Authentication failed", errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.bg }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <ScrollView contentContainerStyle={styles.container}>
-        <Text style={[styles.title, { color: colors.text }]}>
-          LockKeep Personal
-        </Text>
-        <Text style={[styles.sub, { color: colors.textMuted }]}>
-          Zero-knowledge vault encrypted on your device.
-        </Text>
-
+    <MobileAuthCard
+      title="LockKeep Personal"
+      subtitle="Zero-knowledge vault encrypted on your device."
+      onLogin={login}
+      onLoginMfa={loginMfa}
+      onRegister={register}
+      renderServerConfig={() => (
         <Card>
-          {mfaToken ? (
-            <>
-              <InputField
-                label="Verification code"
-                value={mfaCode}
-                onChangeText={setMfaCode}
-                placeholder="123456 or recovery code"
-              />
-              <PrimaryButton
-                title="Verify & Sign in"
-                onPress={() => void submit()}
-                loading={busy}
-              />
-              <PrimaryButton
-                title="Back"
-                variant="secondary"
-                onPress={() => {
-                  setMfaToken(null);
-                  setMfaCode("");
-                }}
-              />
-            </>
-          ) : (
-            <>
-              {mode === "register" && (
-                <InputField
-                  label="Display name"
-                  value={displayName}
-                  onChangeText={setDisplayName}
-                  autoCapitalize="words"
-                  placeholder="Ada Lovelace"
-                />
-              )}
-              <InputField
-                label="Email"
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-                placeholder="you@example.com"
-              />
-              <InputField
-                label="Account password"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-                placeholder="Minimum 8 characters"
-              />
-              <PrimaryButton
-                title={mode === "login" ? "Sign in" : "Create account"}
-                onPress={() => void submit()}
-                loading={busy}
-              />
-              <PrimaryButton
-                title={
-                  mode === "login"
-                    ? "Need an account? Register"
-                    : "Already have an account? Sign in"
-                }
-                variant="secondary"
-                onPress={() =>
-                  setMode((m) => (m === "login" ? "register" : "login"))
-                }
-              />
-            </>
-          )}
+          <InputField
+            label="Personal API URL"
+            value={serverInput}
+            onChangeText={setServerInput}
+            keyboardType="url"
+          />
+          <PrimaryButton
+            title="Save Server URL"
+            onPress={() => {
+              void updateApiUrl(serverInput).catch((err) =>
+                Alert.alert("Invalid URL", errorMessage(err)),
+              );
+            }}
+          />
         </Card>
-
-        <PrimaryButton
-          title={showServer ? "Hide server URL" : "Configure server URL"}
-          variant="secondary"
-          onPress={() => setShowServer((s) => !s)}
-        />
-        {showServer && (
-          <Card>
-            <InputField
-              label="Personal API URL"
-              value={serverInput}
-              onChangeText={setServerInput}
-              keyboardType="url"
-            />
-            <PrimaryButton
-              title="Save Server URL"
-              onPress={() => {
-                void updateApiUrl(serverInput).catch((err) =>
-                  Alert.alert("Invalid URL", errorMessage(err)),
-                );
-              }}
-            />
-          </Card>
-        )}
-      </ScrollView>
-    </KeyboardAvoidingView>
+      )}
+    />
   );
 }
 
@@ -318,23 +205,8 @@ export function UnlockScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flexGrow: 1,
-    justifyContent: "center",
-    padding: 20,
-    gap: 16,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "700",
-  },
-  sub: {
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
+  container: { flexGrow: 1, justifyContent: "center", padding: 20, gap: 16 },
+  title: { fontSize: 28, fontWeight: "700" },
+  sub: { fontSize: 15, lineHeight: 21 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
 });

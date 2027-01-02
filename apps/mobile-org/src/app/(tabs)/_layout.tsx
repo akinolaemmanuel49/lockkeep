@@ -2,7 +2,7 @@ import { Redirect, Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSession } from "../../context/session";
 import { useOrgs } from "../../context/orgs";
-import { useTheme } from "../../theme";
+import { useTheme } from "@lockkeep/mobile-ui";
 
 export default function TabsLayout() {
   const { status, biometricUnlocked } = useSession();

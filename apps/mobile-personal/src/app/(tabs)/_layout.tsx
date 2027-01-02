@@ -2,7 +2,7 @@ import { Redirect, Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSession } from "../../context/session";
 import { useVault } from "../../context/vault";
-import { useTheme } from "../../theme";
+import { useTheme } from "@lockkeep/mobile-ui";
 
 export default function TabsLayout() {
   const { status, me } = useSession();

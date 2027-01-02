@@ -8,7 +8,7 @@ import {
   View,
   type KeyboardTypeOptions,
 } from "react-native";
-import { useTheme } from "../theme";
+import { useTheme } from "./theme";
 
 export function PrimaryButton({
   title,

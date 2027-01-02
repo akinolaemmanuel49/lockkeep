@@ -3,8 +3,7 @@ import { FlatList, StyleSheet, Text, View } from "react-native";
 import type { AuditEvent } from "@lockkeep/core";
 import { useSession } from "../context/session";
 import { useOrgs } from "../context/orgs";
-import { useTheme } from "../theme";
-import { Card } from "../components/ui";
+import { Card, useTheme } from "@lockkeep/mobile-ui";
 
 export function AuditScreen() {
   const { clients } = useSession();

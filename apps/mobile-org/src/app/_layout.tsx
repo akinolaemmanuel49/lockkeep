@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { ThemeProvider, useTheme } from "../theme";
+import { ThemeProvider, useTheme } from "@lockkeep/mobile-ui";
 import { SessionProvider } from "../context/session";
 import { OrgsProvider } from "../context/orgs";
 

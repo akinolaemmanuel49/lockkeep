@@ -24,8 +24,7 @@ import {
   type VaultItemType,
 } from "@lockkeep/core";
 import { useVault } from "../context/vault";
-import { useTheme } from "../theme";
-import { Card, InputField, PrimaryButton } from "../components/ui";
+import { Card, InputField, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
 
 type Filter = "all" | "favorites" | "archived" | VaultItemType;
 

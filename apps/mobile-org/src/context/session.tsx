@@ -58,7 +58,7 @@ interface SessionContextValue {
   updateUrls: (personalUrl: string, orgUrl: string) => Promise<void>;
 }
 
-const tokenStore = createSecureTokenStore();
+const tokenStore = createSecureTokenStore("lockkeep.mobile.org.tokens");
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {

@@ -3,8 +3,7 @@ import { Alert, ScrollView, StyleSheet, Switch, Text, View } from "react-native"
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { generatePassword, passwordStrength } from "@lockkeep/core";
-import { useTheme } from "../theme";
-import { Card, PrimaryButton } from "../components/ui";
+import { Card, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
 
 export function GeneratorScreen() {
   const { colors } = useTheme();

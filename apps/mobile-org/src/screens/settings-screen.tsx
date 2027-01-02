@@ -1,8 +1,7 @@
 import { ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { AppearanceCard, Card, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
 import { useSession } from "../context/session";
 import { useOrgs } from "../context/orgs";
-import { useTheme } from "../theme";
-import { Card, PrimaryButton } from "../components/ui";
 
 export function SettingsScreen() {
   const {
@@ -15,7 +14,7 @@ export function SettingsScreen() {
     logout,
   } = useSession();
   const { current } = useOrgs();
-  const { colors, dark, toggleDark, corners, setCorners } = useTheme();
+  const { colors } = useTheme();
 
   return (
     <ScrollView
@@ -39,20 +38,7 @@ export function SettingsScreen() {
         </Text>
       </Card>
 
-      <Card>
-        <Text style={[styles.heading, { color: colors.text }]}>Appearance</Text>
-        <View style={styles.row}>
-          <Text style={{ color: colors.text, flex: 1 }}>Dark mode</Text>
-          <Switch value={dark} onValueChange={toggleDark} />
-        </View>
-        <View style={styles.row}>
-          <Text style={{ color: colors.text, flex: 1 }}>Sharp corners</Text>
-          <Switch
-            value={corners === "sharp"}
-            onValueChange={(v) => setCorners(v ? "sharp" : "rounded")}
-          />
-        </View>
-      </Card>
+      <AppearanceCard />
 
       <Card>
         <Text style={[styles.heading, { color: colors.text }]}>Security</Text>

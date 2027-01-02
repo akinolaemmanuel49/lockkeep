@@ -1,33 +1,12 @@
-import * as LocalAuthentication from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
+import {
+  authenticateBiometric,
+  isBiometricAvailable,
+} from "@lockkeep/mobile-ui";
+
+export { authenticateBiometric, isBiometricAvailable };
 
 const BIOMETRIC_KEY_STORE = "lockkeep.mobile.personal.vaultKey";
-
-export async function isBiometricAvailable(): Promise<boolean> {
-  try {
-    const hasHardware = await LocalAuthentication.hasHardwareAsync();
-    if (!hasHardware) return false;
-    return await LocalAuthentication.isEnrolledAsync();
-  } catch {
-    return false;
-  }
-}
-
-export async function authenticateBiometric(
-  promptMessage = "Unlock LockKeep Personal Vault",
-): Promise<boolean> {
-  try {
-    const res = await LocalAuthentication.authenticateAsync({
-      promptMessage,
-      fallbackLabel: "Use master password",
-      cancelLabel: "Cancel",
-      disableDeviceFallback: false,
-    });
-    return res.success;
-  } catch {
-    return false;
-  }
-}
 
 export async function saveBiometricVaultKey(hexKey: string): Promise<void> {
   await SecureStore.setItemAsync(BIOMETRIC_KEY_STORE, hexKey, {
@@ -45,7 +24,10 @@ export async function hasBiometricVaultKey(): Promise<boolean> {
 }
 
 export async function loadBiometricVaultKey(): Promise<string | null> {
-  const ok = await authenticateBiometric("Unlock your vault");
+  const ok = await authenticateBiometric(
+    "Unlock your vault",
+    "Use master password",
+  );
   if (!ok) return null;
   return SecureStore.getItemAsync(BIOMETRIC_KEY_STORE);
 }

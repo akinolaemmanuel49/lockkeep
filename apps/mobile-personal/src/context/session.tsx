@@ -46,7 +46,7 @@ interface SessionContextValue {
   updateApiUrl: (nextUrl: string) => Promise<void>;
 }
 
-const tokenStore = createSecureTokenStore();
+const tokenStore = createSecureTokenStore("lockkeep.mobile.personal.tokens");
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {

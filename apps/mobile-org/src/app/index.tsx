@@ -2,7 +2,7 @@ import { ActivityIndicator, View } from "react-native";
 import { Redirect } from "expo-router";
 import { useSession } from "../context/session";
 import { useOrgs } from "../context/orgs";
-import { useTheme } from "../theme";
+import { useTheme } from "@lockkeep/mobile-ui";
 import {
   AuthScreen,
   BiometricGateScreen,

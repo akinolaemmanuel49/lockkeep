@@ -1,0 +1,19 @@
+{
+  "name": "@lockkeep/mobile-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./storage": "./src/storage.ts"
+  },
+  "dependencies": {
+    "@lockkeep/core": "*"
+  },
+  "peerDependencies": {
+    "expo-local-authentication": "*",
+    "expo-secure-store": "*",
+    "react": "^19.0.0",
+    "react-native": "*"
+  }
+}

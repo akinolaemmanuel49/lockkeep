@@ -1,13 +1,12 @@
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text } from "react-native";
+import { AppearanceCard, Card, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
 import { useSession } from "../context/session";
 import { useVault } from "../context/vault";
-import { useTheme } from "../theme";
-import { Card, PrimaryButton } from "../components/ui";
 
 export function SettingsScreen() {
   const { me, apiUrl, logout } = useSession();
   const { lock, biometricEnabled, disableBiometrics } = useVault();
-  const { colors, dark, toggleDark, corners, setCorners } = useTheme();
+  const { colors } = useTheme();
 
   return (
     <ScrollView
@@ -23,20 +22,7 @@ export function SettingsScreen() {
         </Text>
       </Card>
 
-      <Card>
-        <Text style={[styles.heading, { color: colors.text }]}>Appearance</Text>
-        <View style={styles.row}>
-          <Text style={{ color: colors.text, flex: 1 }}>Dark mode</Text>
-          <Switch value={dark} onValueChange={toggleDark} />
-        </View>
-        <View style={styles.row}>
-          <Text style={{ color: colors.text, flex: 1 }}>Sharp corners</Text>
-          <Switch
-            value={corners === "sharp"}
-            onValueChange={(v) => setCorners(v ? "sharp" : "rounded")}
-          />
-        </View>
-      </Card>
+      <AppearanceCard />
 
       <Card>
         <Text style={[styles.heading, { color: colors.text }]}>Security</Text>
@@ -61,5 +47,4 @@ export function SettingsScreen() {
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 14 },
   heading: { fontSize: 17, fontWeight: "700" },
-  row: { flexDirection: "row", alignItems: "center", gap: 10 },
 });

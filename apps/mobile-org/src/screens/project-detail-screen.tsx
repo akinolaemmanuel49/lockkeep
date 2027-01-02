@@ -19,8 +19,7 @@ import {
 } from "@lockkeep/core";
 import { useSession } from "../context/session";
 import { useOrgs } from "../context/orgs";
-import { useTheme } from "../theme";
-import { Card, InputField, PrimaryButton } from "../components/ui";
+import { Card, InputField, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
 
 const ENVS = ["all", "development", "staging", "production"];
 

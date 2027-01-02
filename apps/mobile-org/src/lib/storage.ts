@@ -1,4 +1,12 @@
-import type { Tokens, TokensAdapter } from "@lockkeep/core";
+import {
+  createSecureTokenStore,
+  defaultSecureStorage,
+  isAllowedApiUrl,
+  stripTrailingSlashes,
+  type AsyncKVStorage,
+} from "@lockkeep/mobile-ui/storage";
+
+export { createSecureTokenStore, isAllowedApiUrl, type AsyncKVStorage };
 
 export const DEFAULT_PERSONAL_API_URL =
   process.env.EXPO_PUBLIC_PERSONAL_API_URL ??
@@ -9,84 +17,6 @@ export const DEFAULT_ORG_API_URL =
 
 const PERSONAL_URL_KEY = "lockkeep.mobile.org.personalApiUrl";
 const ORG_URL_KEY = "lockkeep.mobile.org.orgApiUrl";
-
-export interface AsyncKVStorage {
-  getItemAsync(key: string): Promise<string | null>;
-  setItemAsync(key: string, value: string): Promise<void>;
-  deleteItemAsync(key: string): Promise<void>;
-}
-
-function defaultSecureStorage(): AsyncKVStorage {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require("expo-secure-store") as AsyncKVStorage;
-}
-
-function stripTrailingSlashes(value: string): string {
-  let end = value.length;
-  while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
-  return value.slice(0, end);
-}
-
-export function isAllowedApiUrl(raw: string): boolean {
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol === "https:") return true;
-    if (
-      parsed.protocol === "http:" &&
-      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
-    ) {
-      return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
-export interface HydratableTokenStore extends TokensAdapter {
-  hydrate(): Promise<Tokens | null>;
-}
-
-export function createSecureTokenStore(
-  storageKey = "lockkeep.mobile.org.tokens",
-  storage: AsyncKVStorage = defaultSecureStorage(),
-): HydratableTokenStore {
-  let cached: Tokens | null = null;
-
-  return {
-    get(): Tokens | null {
-      return cached;
-    },
-    set(tokens: Tokens | null): void {
-      cached = tokens;
-      if (!tokens) {
-        void storage.deleteItemAsync(storageKey).catch(() => {});
-      } else {
-        void storage
-          .setItemAsync(storageKey, JSON.stringify(tokens))
-          .catch(() => {});
-      }
-    },
-    async hydrate(): Promise<Tokens | null> {
-      try {
-        const raw = await storage.getItemAsync(storageKey);
-        if (!raw) {
-          cached = null;
-          return null;
-        }
-        const parsed = JSON.parse(raw) as Tokens;
-        if (parsed?.accessToken && parsed?.refreshToken) {
-          cached = parsed;
-          return parsed;
-        }
-      } catch {
-        // Ignore malformed storage entries.
-      }
-      cached = null;
-      return null;
-    },
-  };
-}
 
 export async function getConfiguredUrls(
   storage: AsyncKVStorage = defaultSecureStorage(),

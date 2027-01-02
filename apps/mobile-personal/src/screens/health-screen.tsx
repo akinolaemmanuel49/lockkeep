@@ -2,8 +2,7 @@ import { useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { analyzePasswordHealth } from "@lockkeep/core";
 import { useVault } from "../context/vault";
-import { useTheme } from "../theme";
-import { Card } from "../components/ui";
+import { Card, useTheme } from "@lockkeep/mobile-ui";
 
 export function HealthScreen() {
   const { items } = useVault();
