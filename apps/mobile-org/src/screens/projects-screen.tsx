@@ -11,20 +11,28 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { canManageOrg, errorMessage, type Project } from "@lockkeep/core";
+import { Card, InputField, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
 import { useSession } from "../context/session";
 import { useOrgs } from "../context/orgs";
-import { Card, InputField, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
 
 export function ProjectsScreen() {
   const router = useRouter();
   const { clients } = useSession();
-  const { orgs, current, selectOrg } = useOrgs();
-  const { colors, radius } = useTheme();
+  const { orgs, current, selectOrg, createOrg } = useOrgs();
+  const { colors, radiusSm } = useTheme();
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(false);
+
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
+
+  const [editingProj, setEditingProj] = useState<Project | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+
+  const [orgModal, setOrgModal] = useState(false);
+  const [newOrgName, setNewOrgName] = useState("");
 
   const slug = current?.organization.slug;
   const isAdmin = current ? canManageOrg(current.role) : false;
@@ -59,6 +67,37 @@ export function ProjectsScreen() {
     }
   };
 
+  const saveEditProject = async () => {
+    if (!slug || !editingProj || !editName.trim()) return;
+    try {
+      await clients.org.updateProject(slug, editingProj.slug, {
+        name: editName.trim(),
+        description: editDesc.trim() || undefined,
+      });
+      setEditingProj(null);
+      await load();
+    } catch (err) {
+      Alert.alert("Update project failed", errorMessage(err));
+    }
+  };
+
+  const confirmDeleteProject = (proj: Project) => {
+    if (!slug) return;
+    Alert.alert("Delete project?", `Delete ${proj.name} and all its secrets?`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () => {
+          void clients.org
+            .deleteProject(slug, proj.slug)
+            .then(load)
+            .catch((e) => Alert.alert("Delete failed", errorMessage(e)));
+        },
+      },
+    ]);
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
       <ScrollView
@@ -78,7 +117,7 @@ export function ProjectsScreen() {
                 {
                   backgroundColor: active ? colors.accent : colors.surface,
                   borderColor: active ? colors.accent : colors.border,
-                  borderRadius: radius,
+                  borderRadius: radiusSm,
                 },
               ]}
             >
@@ -93,6 +132,19 @@ export function ProjectsScreen() {
             </Pressable>
           );
         })}
+        <Pressable
+          onPress={() => setOrgModal(true)}
+          style={[
+            styles.chip,
+            {
+              backgroundColor: colors.surfaceAlt,
+              borderColor: colors.borderStrong,
+              borderRadius: radiusSm,
+            },
+          ]}
+        >
+          <Text style={{ color: colors.text, fontWeight: "600" }}>+ New Org</Text>
+        </Pressable>
       </ScrollView>
 
       {isAdmin && (
@@ -127,31 +179,68 @@ export function ProjectsScreen() {
             <Text style={{ color: colors.textMuted, fontSize: 13 }}>
               {item.description || item.slug}
             </Text>
+            {isAdmin && (
+              <View style={{ flexDirection: "row", gap: 8, paddingTop: 4 }}>
+                <View style={{ flex: 1 }}>
+                  <PrimaryButton
+                    title="Edit"
+                    variant="secondary"
+                    onPress={() => {
+                      setEditingProj(item);
+                      setEditName(item.name);
+                      setEditDesc(item.description ?? "");
+                    }}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <PrimaryButton
+                    title="Delete"
+                    variant="danger"
+                    onPress={() => confirmDeleteProject(item)}
+                  />
+                </View>
+              </View>
+            )}
           </Card>
         )}
       />
 
       <Modal visible={creating} animationType="slide" onRequestClose={() => setCreating(false)}>
-        <ScrollView
-          style={{ flex: 1, backgroundColor: colors.bg }}
-          contentContainerStyle={{ padding: 20, gap: 14 }}
-        >
-          <Text style={[styles.modalTitle, { color: colors.text }]}>
-            New Project
-          </Text>
+        <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 20, gap: 14 }}>
+          <Text style={[styles.modalTitle, { color: colors.text }]}>New Project</Text>
           <InputField label="Project name" value={name} onChangeText={setName} />
-          <InputField
-            label="Description"
-            value={desc}
-            onChangeText={setDesc}
-            multiline
-          />
+          <InputField label="Description" value={desc} onChangeText={setDesc} multiline />
           <PrimaryButton title="Create" onPress={() => void createProject()} />
+          <PrimaryButton title="Cancel" variant="secondary" onPress={() => setCreating(false)} />
+        </ScrollView>
+      </Modal>
+
+      <Modal visible={editingProj !== null} animationType="slide" onRequestClose={() => setEditingProj(null)}>
+        <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 20, gap: 14 }}>
+          <Text style={[styles.modalTitle, { color: colors.text }]}>Edit Project</Text>
+          <InputField label="Project name" value={editName} onChangeText={setEditName} />
+          <InputField label="Description" value={editDesc} onChangeText={setEditDesc} multiline />
+          <PrimaryButton title="Save Changes" onPress={() => void saveEditProject()} />
+          <PrimaryButton title="Cancel" variant="secondary" onPress={() => setEditingProj(null)} />
+        </ScrollView>
+      </Modal>
+
+      <Modal visible={orgModal} animationType="slide" onRequestClose={() => setOrgModal(false)}>
+        <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 20, gap: 14 }}>
+          <Text style={[styles.modalTitle, { color: colors.text }]}>New Organization</Text>
+          <InputField label="Organization name" value={newOrgName} onChangeText={setNewOrgName} autoCapitalize="words" placeholder="Acme Engineering" />
           <PrimaryButton
-            title="Cancel"
-            variant="secondary"
-            onPress={() => setCreating(false)}
+            title="Create Organization"
+            onPress={() => {
+              void createOrg(newOrgName.trim())
+                .then(() => {
+                  setOrgModal(false);
+                  setNewOrgName("");
+                })
+                .catch((e) => Alert.alert("Create failed", errorMessage(e)));
+            }}
           />
+          <PrimaryButton title="Cancel" variant="secondary" onPress={() => setOrgModal(false)} />
         </ScrollView>
       </Modal>
     </View>

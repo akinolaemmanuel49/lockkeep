@@ -13,9 +13,11 @@ import {
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import {
+  canManageOrg,
   canWriteSecrets,
   errorMessage,
   type KeyKind,
+  type SecretDiff,
   type SecretPath,
   type SecretVersionInfo,
   type SecretView,
@@ -23,6 +25,7 @@ import {
 import { Card, InputField, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
 import { useSession } from "../context/session";
 import { useOrgs } from "../context/orgs";
+import { ProjectCISection } from "./project-ci-section";
 
 const ENVS = ["all", "development", "staging", "production"];
 
@@ -60,6 +63,26 @@ function fromRows(rows: KV[]): {
   return { data, keyTypes };
 }
 
+function parseDotenvLines(raw: string): KV[] {
+  const rows: KV[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let value = trimmed.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    rows.push({ key, value, kind: "secret" });
+  }
+  return rows;
+}
+
 function KVEditor({
   rows,
   onChange,
@@ -68,7 +91,6 @@ function KVEditor({
   onChange: (next: KV[]) => void;
 }) {
   const { colors, radiusSm } = useTheme();
-
   const updateRow = (idx: number, patch: Partial<KV>) => {
     onChange(rows.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
   };
@@ -179,21 +201,31 @@ export function ProjectDetailScreen({ projectSlug }: { projectSlug: string }) {
   const { colors, radiusSm } = useTheme();
   const orgSlug = current?.organization.slug;
   const canEdit = current ? canWriteSecrets(current.role) : false;
+  const canManage = current ? canManageOrg(current.role) : false;
 
+  const [tab, setTab] = useState<"secrets" | "ci">("secrets");
   const [env, setEnv] = useState("all");
+  const [query, setQuery] = useState("");
   const [secrets, setSecrets] = useState<SecretPath[]>([]);
   const [loading, setLoading] = useState(false);
+
   const [selected, setSelected] = useState<SecretPath | null>(null);
   const [detail, setDetail] = useState<SecretView | null>(null);
   const [versions, setVersions] = useState<SecretVersionInfo[]>([]);
+  const [diffResult, setDiffResult] = useState<SecretDiff | null>(null);
   const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState(false);
   const [editRows, setEditRows] = useState<KV[]>([]);
+
   const [creating, setCreating] = useState(false);
   const [pathInput, setPathInput] = useState("");
   const [createRows, setCreateRows] = useState<KV[]>([
     { key: "", value: "", kind: "secret" },
   ]);
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [importPath, setImportPath] = useState("production/env");
+  const [importRaw, setImportRaw] = useState("");
 
   const load = useCallback(async () => {
     if (!orgSlug) return;
@@ -210,17 +242,26 @@ export function ProjectDetailScreen({ projectSlug }: { projectSlug: string }) {
   }, [load]);
 
   const filteredSecrets = useMemo(() => {
-    if (env === "all") return secrets;
-    return secrets.filter(
-      (s) => s.path.startsWith(`${env}/`) || s.path.startsWith(`/${env}/`),
-    );
-  }, [secrets, env]);
+    const q = query.trim().toLowerCase();
+    return secrets.filter((s) => {
+      if (
+        env !== "all" &&
+        !s.path.startsWith(`${env}/`) &&
+        !s.path.startsWith(`/${env}/`)
+      ) {
+        return false;
+      }
+      if (q && !s.path.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [secrets, env, query]);
 
   const openSecret = async (sec: SecretPath) => {
     if (!orgSlug) return;
     setSelected(sec);
     setDetail(null);
     setVersions([]);
+    setDiffResult(null);
     setRevealedKeys({});
     setEditing(false);
     try {
@@ -301,6 +342,28 @@ export function ProjectDetailScreen({ projectSlug }: { projectSlug: string }) {
     }
   };
 
+  const importDotenv = async () => {
+    if (!orgSlug || !importPath.trim()) return;
+    const parsed = parseDotenvLines(importRaw);
+    if (parsed.length === 0) {
+      Alert.alert("No keys found", "Paste KEY=VALUE lines.");
+      return;
+    }
+    const { data, keyTypes } = fromRows(parsed);
+    try {
+      await clients.org.createSecret(orgSlug, projectSlug, {
+        path: importPath.trim(),
+        data,
+        keyTypes,
+      });
+      setImportOpen(false);
+      setImportRaw("");
+      await load();
+    } catch (err) {
+      Alert.alert("Import failed", errorMessage(err));
+    }
+  };
+
   const updateSecret = async () => {
     if (!orgSlug || !selected) return;
     const { data, keyTypes } = fromRows(editRows);
@@ -342,78 +405,150 @@ export function ProjectDetailScreen({ projectSlug }: { projectSlug: string }) {
     }
   };
 
+  const destroyVersion = async (version: number) => {
+    if (!orgSlug || !selected) return;
+    try {
+      await clients.org.destroySecretVersion(orgSlug, projectSlug, selected.id, version);
+      const vers = await clients.org.listVersions(orgSlug, projectSlug, selected.id);
+      setVersions(vers);
+    } catch (err) {
+      Alert.alert("Destroy failed", errorMessage(err));
+    }
+  };
+
+  const diffWithCurrent = async (version: number) => {
+    if (!orgSlug || !selected) return;
+    try {
+      const diff = await clients.org.diffSecretVersions(
+        orgSlug,
+        projectSlug,
+        selected.id,
+        version,
+        selected.currentVersion,
+      );
+      setDiffResult(diff);
+    } catch (err) {
+      Alert.alert("Diff failed", errorMessage(err));
+    }
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={{ flexGrow: 0 }}
-        contentContainerStyle={styles.envRow}
-      >
-        {ENVS.map((e) => (
-          <Pressable
-            key={e}
-            onPress={() => setEnv(e)}
+      {canManage && (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <PrimaryButton
+              title="Secrets"
+              variant={tab === "secrets" ? "primary" : "secondary"}
+              onPress={() => setTab("secrets")}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <PrimaryButton
+              title="CI & Sync"
+              variant={tab === "ci" ? "primary" : "secondary"}
+              onPress={() => setTab("ci")}
+            />
+          </View>
+        </View>
+      )}
+
+      {tab === "ci" && canManage && orgSlug ? (
+        <ProjectCISection orgSlug={orgSlug} projectSlug={projectSlug} />
+      ) : (
+        <>
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search secret paths..."
+            placeholderTextColor={colors.textSubtle}
             style={[
-              styles.chip,
+              styles.search,
               {
-                backgroundColor: env === e ? colors.accent : colors.surface,
-                borderColor: env === e ? colors.accent : colors.border,
+                backgroundColor: colors.surface,
+                borderColor: colors.borderStrong,
+                color: colors.text,
                 borderRadius: radiusSm,
               },
             ]}
-          >
-            <Text style={{ color: env === e ? colors.accentText : colors.text, fontWeight: "600" }}>
-              {e}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+          />
 
-      {canEdit && (
-        <PrimaryButton
-          title={`+ New Secret${env === "all" ? "" : ` (${env})`}`}
-          onPress={() => {
-            setPathInput("");
-            setCreateRows([{ key: "", value: "", kind: "secret" }]);
-            setCreating(true);
-          }}
-        />
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={styles.envRow}
+          >
+            {ENVS.map((e) => (
+              <Pressable
+                key={e}
+                onPress={() => setEnv(e)}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: env === e ? colors.accent : colors.surface,
+                    borderColor: env === e ? colors.accent : colors.border,
+                    borderRadius: radiusSm,
+                  },
+                ]}
+              >
+                <Text style={{ color: env === e ? colors.accentText : colors.text, fontWeight: "600" }}>
+                  {e}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+
+          {canEdit && (
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <PrimaryButton
+                  title={`+ New Secret${env === "all" ? "" : ` (${env})`}`}
+                  onPress={() => {
+                    setPathInput("");
+                    setCreateRows([{ key: "", value: "", kind: "secret" }]);
+                    setCreating(true);
+                  }}
+                />
+              </View>
+              <PrimaryButton
+                title="Import .env"
+                variant="secondary"
+                onPress={() => setImportOpen(true)}
+              />
+            </View>
+          )}
+
+          <FlatList
+            data={filteredSecrets}
+            keyExtractor={(s) => s.id}
+            refreshing={loading}
+            onRefresh={() => void load()}
+            contentContainerStyle={{ gap: 10, paddingBottom: 24 }}
+            ListEmptyComponent={
+              <Card>
+                <Text style={{ color: colors.textMuted, textAlign: "center" }}>
+                  No secrets found.
+                </Text>
+              </Card>
+            }
+            renderItem={({ item }) => (
+              <Card onPress={() => void openSecret(item)}>
+                <Text style={{ color: colors.text, fontWeight: "700", fontSize: 15 }}>
+                  {item.path}
+                </Text>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                  v{item.currentVersion} (latest v{item.latestVersion})
+                </Text>
+              </Card>
+            )}
+          />
+        </>
       )}
 
-      <FlatList
-        data={filteredSecrets}
-        keyExtractor={(s) => s.id}
-        refreshing={loading}
-        onRefresh={() => void load()}
-        contentContainerStyle={{ gap: 10, paddingBottom: 24 }}
-        ListEmptyComponent={
-          <Card>
-            <Text style={{ color: colors.textMuted, textAlign: "center" }}>
-              No secrets found.
-            </Text>
-          </Card>
-        }
-        renderItem={({ item }) => (
-          <Card onPress={() => void openSecret(item)}>
-            <Text style={{ color: colors.text, fontWeight: "700", fontSize: 15 }}>
-              {item.path}
-            </Text>
-            <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-              v{item.currentVersion} (latest v{item.latestVersion})
-            </Text>
-          </Card>
-        )}
-      />
-
       <Modal visible={creating} animationType="slide" onRequestClose={() => setCreating(false)}>
-        <ScrollView
-          style={{ flex: 1, backgroundColor: colors.bg }}
-          contentContainerStyle={{ padding: 20, gap: 14 }}
-        >
-          <Text style={[styles.modalTitle, { color: colors.text }]}>
-            New Secret
-          </Text>
+        <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 20, gap: 14 }}>
+          <Text style={[styles.modalTitle, { color: colors.text }]}>New Secret</Text>
           <InputField label="Path" value={pathInput} onChangeText={setPathInput} placeholder="app/database" />
           <KVEditor rows={createRows} onChange={setCreateRows} />
           <PrimaryButton title="Save Secret" onPress={() => void createSecret()} />
@@ -421,39 +556,34 @@ export function ProjectDetailScreen({ projectSlug }: { projectSlug: string }) {
         </ScrollView>
       </Modal>
 
+      <Modal visible={importOpen} animationType="slide" onRequestClose={() => setImportOpen(false)}>
+        <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 20, gap: 14 }}>
+          <Text style={[styles.modalTitle, { color: colors.text }]}>Import .env</Text>
+          <InputField label="Target secret path" value={importPath} onChangeText={setImportPath} />
+          <InputField label="Paste .env contents" value={importRaw} onChangeText={setImportRaw} multiline placeholder="KEY=value" />
+          <PrimaryButton title="Import Keys" onPress={() => void importDotenv()} />
+          <PrimaryButton title="Cancel" variant="secondary" onPress={() => setImportOpen(false)} />
+        </ScrollView>
+      </Modal>
+
       <Modal visible={selected !== null} animationType="slide" onRequestClose={() => setSelected(null)}>
         {selected && (
-          <ScrollView
-            style={{ flex: 1, backgroundColor: colors.bg }}
-            contentContainerStyle={{ padding: 20, gap: 14 }}
-          >
-            <View style={styles.rowBetween}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.modalTitle, { color: colors.text }]}>
-                  {selected.path}
-                </Text>
-                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                  Version {detail?.version ?? selected.currentVersion} of {selected.latestVersion}
-                </Text>
-              </View>
+          <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 20, gap: 14 }}>
+            <View>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>{selected.path}</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                Version {detail?.version ?? selected.currentVersion} of {selected.latestVersion}
+              </Text>
             </View>
 
             {detail && !editing && (
               <>
                 <View style={{ flexDirection: "row", gap: 8 }}>
                   <View style={{ flex: 1 }}>
-                    <PrimaryButton
-                      title={allRevealed ? "Hide all" : "Reveal all"}
-                      variant="secondary"
-                      onPress={toggleRevealAll}
-                    />
+                    <PrimaryButton title={allRevealed ? "Hide all" : "Reveal all"} variant="secondary" onPress={toggleRevealAll} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <PrimaryButton
-                      title="Copy .env"
-                      variant="secondary"
-                      onPress={() => void copyAsDotenv()}
-                    />
+                    <PrimaryButton title="Copy .env" variant="secondary" onPress={() => void copyAsDotenv()} />
                   </View>
                 </View>
 
@@ -463,75 +593,39 @@ export function ProjectDetailScreen({ projectSlug }: { projectSlug: string }) {
                   return (
                     <Card key={`${row.key}-${idx}`}>
                       <View style={styles.rowBetween}>
-                        <Text
-                          selectable
-                          style={{
-                            color: colors.text,
-                            fontFamily: "monospace",
-                            fontWeight: "700",
-                            fontSize: 14,
-                            flex: 1,
-                          }}
-                        >
+                        <Text selectable style={{ color: colors.text, fontFamily: "monospace", fontWeight: "700", fontSize: 14, flex: 1 }}>
                           {row.key || "(empty key)"}
                         </Text>
                         <View
                           style={[
                             styles.badgeBtn,
                             {
-                              backgroundColor: isEnv
-                                ? colors.accentWeak
-                                : colors.surfaceAlt,
+                              backgroundColor: isEnv ? colors.accentWeak : colors.surfaceAlt,
                               borderColor: isEnv ? colors.accent : colors.border,
                               borderRadius: radiusSm,
                             },
                           ]}
                         >
-                          <Text
-                            style={{
-                              color: isEnv ? colors.accent : colors.textMuted,
-                              fontSize: 10,
-                              fontWeight: "700",
-                            }}
-                          >
+                          <Text style={{ color: isEnv ? colors.accent : colors.textMuted, fontSize: 10, fontWeight: "700" }}>
                             {isEnv ? "ENV" : "SECRET"}
                           </Text>
                         </View>
                       </View>
-
-                      <Text
-                        selectable={shown}
-                        style={{
-                          color: shown ? colors.text : colors.textSubtle,
-                          fontFamily: "monospace",
-                          fontSize: 13.5,
-                          paddingVertical: 4,
-                        }}
-                      >
+                      <Text selectable={shown} style={{ color: shown ? colors.text : colors.textSubtle, fontFamily: "monospace", fontSize: 13.5, paddingVertical: 4 }}>
                         {shown ? row.value || "—" : "••••••••••••"}
                       </Text>
-
                       <View style={{ flexDirection: "row", gap: 8 }}>
                         {!isEnv && (
                           <View style={{ flex: 1 }}>
                             <PrimaryButton
                               title={shown ? "Hide" : "Reveal"}
                               variant="secondary"
-                              onPress={() =>
-                                setRevealedKeys((prev) => ({
-                                  ...prev,
-                                  [row.key]: !prev[row.key],
-                                }))
-                              }
+                              onPress={() => setRevealedKeys((prev) => ({ ...prev, [row.key]: !prev[row.key] }))}
                             />
                           </View>
                         )}
                         <View style={{ flex: 1 }}>
-                          <PrimaryButton
-                            title="Copy"
-                            variant="secondary"
-                            onPress={() => void copyValue(row.key, row.value)}
-                          />
+                          <PrimaryButton title="Copy" variant="secondary" onPress={() => void copyValue(row.key, row.value)} />
                         </View>
                       </View>
                     </Card>
@@ -540,15 +634,8 @@ export function ProjectDetailScreen({ projectSlug }: { projectSlug: string }) {
 
                 {canEdit && (
                   <>
-                    <PrimaryButton
-                      title="Edit Secret Keys"
-                      onPress={() => setEditing(true)}
-                    />
-                    <PrimaryButton
-                      title="Delete Secret"
-                      variant="danger"
-                      onPress={() => void deleteSecret(selected.id)}
-                    />
+                    <PrimaryButton title="Edit Secret Keys" onPress={() => setEditing(true)} />
+                    <PrimaryButton title="Delete Secret" variant="danger" onPress={() => void deleteSecret(selected.id)} />
                   </>
                 )}
               </>
@@ -557,10 +644,7 @@ export function ProjectDetailScreen({ projectSlug }: { projectSlug: string }) {
             {detail && editing && canEdit && (
               <>
                 <KVEditor rows={editRows} onChange={setEditRows} />
-                <PrimaryButton
-                  title="Save New Version"
-                  onPress={() => void updateSecret()}
-                />
+                <PrimaryButton title="Save New Version" onPress={() => void updateSecret()} />
                 <PrimaryButton
                   title="Cancel Edit"
                   variant="secondary"
@@ -570,6 +654,32 @@ export function ProjectDetailScreen({ projectSlug }: { projectSlug: string }) {
                   }}
                 />
               </>
+            )}
+
+            {diffResult && (
+              <Card>
+                <Text style={{ color: colors.text, fontWeight: "700" }}>
+                  Diff v{diffResult.fromVersion} → v{diffResult.toVersion}
+                </Text>
+                {diffResult.added.map((d) => (
+                  <Text key={`add-${d.key}`} style={{ color: colors.success, fontFamily: "monospace", fontSize: 12 }}>
+                    + {d.key}
+                  </Text>
+                ))}
+                {diffResult.changed.map((d) => (
+                  <Text key={`chg-${d.key}`} style={{ color: colors.warning, fontFamily: "monospace", fontSize: 12 }}>
+                    ~ {d.key}
+                  </Text>
+                ))}
+                {diffResult.removed.map((d) => (
+                  <Text key={`rem-${d.key}`} style={{ color: colors.danger, fontFamily: "monospace", fontSize: 12 }}>
+                    - {d.key}
+                  </Text>
+                ))}
+                {diffResult.added.length === 0 && diffResult.changed.length === 0 && diffResult.removed.length === 0 && (
+                  <Text style={{ color: colors.textMuted, fontSize: 12 }}>No differences.</Text>
+                )}
+              </Card>
             )}
 
             <Text style={{ color: colors.text, fontWeight: "700", fontSize: 16 }}>
@@ -583,12 +693,22 @@ export function ProjectDetailScreen({ projectSlug }: { projectSlug: string }) {
                 <Text style={{ color: colors.textMuted, fontSize: 12 }}>
                   {new Date(v.createdAt).toLocaleString()}
                 </Text>
-                {canEdit && !v.destroyed && v.version !== selected.currentVersion && (
-                  <PrimaryButton
-                    title={`Rollback to v${v.version}`}
-                    variant="secondary"
-                    onPress={() => void rollback(v.version)}
-                  />
+                {!v.destroyed && v.version !== selected.currentVersion && (
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <PrimaryButton title="Diff" variant="secondary" onPress={() => void diffWithCurrent(v.version)} />
+                    </View>
+                    {canEdit && (
+                      <View style={{ flex: 1 }}>
+                        <PrimaryButton title={`Rollback`} variant="secondary" onPress={() => void rollback(v.version)} />
+                      </View>
+                    )}
+                    {canManage && (
+                      <View style={{ flex: 1 }}>
+                        <PrimaryButton title="Destroy" variant="danger" onPress={() => void destroyVersion(v.version)} />
+                      </View>
+                    )}
+                  </View>
                 )}
               </Card>
             ))}
@@ -602,25 +722,11 @@ export function ProjectDetailScreen({ projectSlug }: { projectSlug: string }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 16, gap: 12 },
+  search: { borderWidth: 1, height: 42, paddingHorizontal: 12, fontSize: 14 },
   envRow: { gap: 8, paddingVertical: 2 },
   chip: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 7 },
   modalTitle: { fontSize: 22, fontWeight: "700" },
-  rowBetween: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  badgeBtn: {
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  monoInput: {
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontFamily: "monospace",
-    fontSize: 13.5,
-  },
+  rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  badgeBtn: { borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4 },
+  monoInput: { borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8, fontFamily: "monospace", fontSize: 13.5 },
 });

@@ -55,6 +55,7 @@ interface SessionContextValue {
     displayName: string,
   ) => Promise<void>;
   logout: () => Promise<void>;
+  refreshMe: () => Promise<MeResult | null>;
   updateUrls: (personalUrl: string, orgUrl: string) => Promise<void>;
 }
 
@@ -228,6 +229,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       loginMfa,
       register,
       logout,
+      refreshMe: () => loadMe(clients),
       updateUrls,
     }),
     [
@@ -245,6 +247,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       loginMfa,
       register,
       logout,
+      loadMe,
       updateUrls,
     ],
   );
