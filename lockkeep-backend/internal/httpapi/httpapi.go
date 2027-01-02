@@ -51,8 +51,14 @@ func CORS(allowedOrigins []string) gin.HandlerFunc {
 	var prefixes []string
 	for _, o := range allowedOrigins {
 		o = strings.TrimSpace(o)
+		if o == "" || o == "*" {
+			continue
+		}
 		if strings.HasSuffix(o, "*") {
-			prefixes = append(prefixes, strings.TrimSuffix(o, "*"))
+			prefix := strings.TrimSuffix(o, "*")
+			if prefix != "" {
+				prefixes = append(prefixes, prefix)
+			}
 			continue
 		}
 		exact[o] = struct{}{}
@@ -60,23 +66,29 @@ func CORS(allowedOrigins []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
 		allowedOrigin := false
-		if _, ok := exact[origin]; ok {
-			allowedOrigin = true
-		}
-		for _, p := range prefixes {
-			if origin != "" && strings.HasPrefix(origin, p) {
+		if origin != "" {
+			if _, ok := exact[origin]; ok {
 				allowedOrigin = true
-				break
+			}
+			for _, p := range prefixes {
+				if strings.HasPrefix(origin, p) {
+					allowedOrigin = true
+					break
+				}
 			}
 		}
 		if allowedOrigin {
 			c.Header("Access-Control-Allow-Origin", origin)
 			c.Header("Access-Control-Allow-Credentials", "true")
 			c.Header("Vary", "Origin")
+			c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+			c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		}
-		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		if c.Request.Method == http.MethodOptions {
+			if !allowedOrigin && origin != "" {
+				c.AbortWithStatus(http.StatusForbidden)
+				return
+			}
 			c.AbortWithStatus(http.StatusNoContent)
 			return
 		}

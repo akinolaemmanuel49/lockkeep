@@ -103,6 +103,10 @@ func (c *jwksCache) getKey(ctx context.Context, jwksURL, kid string) (any, error
 			c.mu.Unlock()
 			return k, nil
 		}
+		if time.Since(c.fetchedAt) < 30*time.Second {
+			c.mu.Unlock()
+			return nil, fmt.Errorf("unknown OIDC signing key %q", kid)
+		}
 	}
 	c.mu.Unlock()
 
@@ -359,7 +363,7 @@ func (s *Service) ExchangeOIDC(ctx context.Context, in OIDCExchangeInput) (*OIDC
 			return nil, errors.New("missing kid in OIDC token")
 		}
 		return s.jwks.getKey(ctx, s.jwksURL, kid)
-	})
+	}, jwt.WithExpirationRequired(), jwt.WithValidMethods([]string{"RS256", "RS384", "RS512", "ES256", "ES384"}))
 	if err != nil || !token.Valid {
 		return nil, ErrUnauthorizedToken
 	}
@@ -473,7 +477,14 @@ func (s *Service) validateEphemeralOIDCToken(ctx context.Context, rawToken strin
 	if err != nil || p == nil {
 		return nil, nil, nil, ErrUnauthorizedToken
 	}
-	policyID, _ := objectID(claims.PolicyID)
+	policyID, ok := objectID(claims.PolicyID)
+	if !ok {
+		return nil, nil, nil, ErrUnauthorizedToken
+	}
+	policy, err := s.store.FindOIDCPolicyByID(ctx, policyID, p.ID)
+	if err != nil || policy == nil {
+		return nil, nil, nil, ErrUnauthorizedToken
+	}
 	tok := &domain.ServiceToken{
 		ID:             policyID,
 		OrganizationID: org.ID,

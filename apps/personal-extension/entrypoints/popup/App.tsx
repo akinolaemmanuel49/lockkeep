@@ -1173,11 +1173,17 @@ function SettingsView({
 }) {
   const { corners, setCorners, mode, setMode, density, setDensity } = useTheme();
   const [apiUrl, setApiUrl] = useState(() => getConfiguredApiUrl());
+  const [urlError, setUrlError] = useState<string | null>(null);
 
   const save = (e: FormEvent) => {
     e.preventDefault();
-    setConfiguredApiUrl(apiUrl);
-    onSaved(getConfiguredApiUrl());
+    setUrlError(null);
+    try {
+      setConfiguredApiUrl(apiUrl);
+      onSaved(getConfiguredApiUrl());
+    } catch (err) {
+      setUrlError(errorMessage(err));
+    }
   };
 
   return (
@@ -1188,6 +1194,11 @@ function SettingsView({
           Back
         </Button>
       </div>
+      {urlError && (
+        <Banner tone="danger" icon="alert">
+          {urlError}
+        </Banner>
+      )}
 
       <Field label="Corner style">
         <Select

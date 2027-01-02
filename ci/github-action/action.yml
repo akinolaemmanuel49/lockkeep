@@ -89,7 +89,8 @@ runs:
         while IFS= read -r item; do
           key="$(jq -r '.key' <<<"${item}")"
           kind="$(jq -r '.kind' <<<"${item}")"
-          val="$(jq -r '.value | @base64' <<<"${item}" | base64 --decode)"
+          val="$(jq -r '.value | @base64' <<<"${item}" | base64 --decode; printf x)"
+          val="${val%x}"
 
           if [[ ! "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
             echo "::error::Refusing unsafe LockKeep key name: ${key}"

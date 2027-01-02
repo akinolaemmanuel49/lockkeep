@@ -254,6 +254,9 @@ func cmdGitHubEnv(args []string) error {
 			}
 		}
 		writeGitHubEnvEntry(&buf, entry.Key, entry.Value)
+		if !validCIKeyName(entry.Key) {
+			return fmt.Errorf("invalid secret key name %q for GITHUB_ENV", entry.Key)
+		}
 	}
 
 	envFile := os.Getenv("GITHUB_ENV")
@@ -398,6 +401,7 @@ func parseDotenvFile(path string) (map[string]string, error) {
 
 	out := make(map[string]string)
 	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -493,6 +497,24 @@ func doHTTPWithRetry(method, endpoint, bearer string, payload []byte, retries in
 		}
 	}
 	return nil, lastErr
+}
+
+func validCIKeyName(key string) bool {
+	if key == "" {
+		return false
+	}
+	for i := 0; i < len(key); i++ {
+		c := key[i]
+		isLetter := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'
+		isDigit := c >= '0' && c <= '9'
+		if i == 0 && !isLetter {
+			return false
+		}
+		if i > 0 && !isLetter && !isDigit {
+			return false
+		}
+	}
+	return true
 }
 
 func writeGitHubEnvEntry(buf *strings.Builder, key, value string) {

@@ -628,7 +628,7 @@ func (s *Service) CreateSecret(ctx context.Context, profileID bson.ObjectID, org
 		return nil, ErrProjectNotFound
 	}
 	in.Path = strings.Trim(strings.TrimSpace(in.Path), "/")
-	if !pathPattern.MatchString(in.Path) || len(in.Data) == 0 {
+	if !pathPattern.MatchString(in.Path) || strings.Contains(in.Path, "..") || strings.Contains(in.Path, "//") || len(in.Data) == 0 {
 		return nil, ErrInvalidInput
 	}
 	existing, err := s.store.FindSecretPathByPath(ctx, p.ID, in.Path)
@@ -986,6 +986,12 @@ func (s *Service) DiffSecretVersions(ctx context.Context, profileID bson.ObjectI
 			diff.Removed = append(diff.Removed, DiffEntry{Key: k, OldValue: oldVal})
 		}
 	}
+	s.audit(ctx, &org.ID, &profileID, "secret.diff", "secret_path", pathDoc.ID.Hex(), bson.M{
+		"project":     p.Slug,
+		"path":        pathDoc.Path,
+		"fromVersion": fromVer,
+		"toVersion":   toVer,
+	})
 	return diff, nil
 }
 
@@ -1343,6 +1349,9 @@ func (s *Service) DeclineInvite(ctx context.Context, profileID bson.ObjectID, ca
 	inv, err := s.resolveValidInvite(ctx, callerEmail, rawToken)
 	if err != nil {
 		return err
+	}
+	if inv.Email == "" {
+		return ErrForbidden
 	}
 	if err := s.store.RevokeOrgInvite(ctx, inv.ID, time.Now()); err != nil {
 		return err

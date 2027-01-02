@@ -213,7 +213,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     async (id: string) => {
       const current = requireKey();
       const existing = items.find((it) => it.id === id);
-      if (!existing) return;
+      if (!existing || existing.corrupt) return;
       await persist(
         { ...existing, favorite: !existing.favorite },
         existing.fields,
@@ -227,7 +227,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     async (id: string) => {
       const current = requireKey();
       const existing = items.find((it) => it.id === id);
-      if (!existing) return;
+      if (!existing || existing.corrupt) return;
       await persist(
         { ...existing, archived: !existing.archived },
         existing.fields,

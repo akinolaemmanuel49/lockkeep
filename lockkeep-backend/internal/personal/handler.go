@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/akinolaemmanuel49/lockkeep-backend/internal/auth"
@@ -386,15 +387,15 @@ func (h *Handler) extractRefreshToken(c *gin.Context) string {
 }
 
 func (h *Handler) setRefreshCookie(c *gin.Context, token string) {
-	secure := strings.HasPrefix(c.Request.Header.Get("X-Forwarded-Proto"), "https") || c.Request.TLS != nil
+	secure := os.Getenv("LOCKKEEP_ENV") == "production" || strings.HasPrefix(c.Request.Header.Get("X-Forwarded-Proto"), "https") || c.Request.TLS != nil
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(refreshCookie, token, 7*24*60*60, "/", "", secure, true)
+	c.SetCookie(refreshCookie, token, 7*24*60*60, "/api/personal/v1/auth", "", secure, true)
 }
 
 func (h *Handler) clearRefreshCookie(c *gin.Context) {
-	secure := strings.HasPrefix(c.Request.Header.Get("X-Forwarded-Proto"), "https") || c.Request.TLS != nil
+	secure := os.Getenv("LOCKKEEP_ENV") == "production" || strings.HasPrefix(c.Request.Header.Get("X-Forwarded-Proto"), "https") || c.Request.TLS != nil
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(refreshCookie, "", -1, "/", "", secure, true)
+	c.SetCookie(refreshCookie, "", -1, "/api/personal/v1/auth", "", secure, true)
 }
 
 func ids(c *gin.Context) (bson.ObjectID, bson.ObjectID, bool) {
