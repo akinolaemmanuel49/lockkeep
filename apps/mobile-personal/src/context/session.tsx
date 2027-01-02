@@ -16,8 +16,6 @@ import {
 import {
   createSecureTokenStore,
   DEFAULT_PERSONAL_API_URL,
-  getConfiguredApiUrl,
-  setConfiguredApiUrl,
 } from "../lib/storage";
 import { clearBiometricVaultKey } from "../lib/biometrics";
 
@@ -43,16 +41,19 @@ interface SessionContextValue {
   ) => Promise<void>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<MeResult | null>;
-  updateApiUrl: (nextUrl: string) => Promise<void>;
 }
 
 const tokenStore = createSecureTokenStore("lockkeep.mobile.personal.tokens");
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [apiUrl, setApiUrl] = useState(DEFAULT_PERSONAL_API_URL);
-  const [client, setClient] = useState(
-    () => new PersonalClient({ baseUrl: DEFAULT_PERSONAL_API_URL, tokens: tokenStore }),
+  const apiUrl = DEFAULT_PERSONAL_API_URL;
+  const [client] = useState(
+    () =>
+      new PersonalClient({
+        baseUrl: DEFAULT_PERSONAL_API_URL,
+        tokens: tokenStore,
+      }),
   );
   const [status, setStatus] = useState<SessionStatus>("loading");
   const [me, setMe] = useState<MeResult | null>(null);
@@ -77,24 +78,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     void (async () => {
-      const [configuredUrl] = await Promise.all([
-        getConfiguredApiUrl(),
-        tokenStore.hydrate(),
-      ]);
+      await tokenStore.hydrate();
       if (!active) return;
-      setApiUrl(configuredUrl);
-      const nextClient = new PersonalClient({
-        baseUrl: configuredUrl,
-        tokens: tokenStore,
-      });
-      setClient(nextClient);
 
       if (!tokenStore.get()) {
         setStatus("anon");
         return;
       }
       try {
-        await nextClient.refreshSession();
+        await client.refreshSession();
       } catch {
         if (!active) return;
         tokenStore.set(null);
@@ -103,12 +95,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (!active) return;
-      await loadMe(nextClient);
+      await loadMe(client);
     })();
     return () => {
       active = false;
     };
-  }, [loadMe]);
+  }, [client, loadMe]);
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -151,18 +143,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setStatus("anon");
   }, [client]);
 
-  const updateApiUrl = useCallback(async (nextUrl: string) => {
-    const saved = await setConfiguredApiUrl(nextUrl);
-    setApiUrl(saved);
-    const nextClient = new PersonalClient({
-      baseUrl: saved,
-      tokens: tokenStore,
-    });
-    setClient(nextClient);
-    setMe(null);
-    setStatus("anon");
-  }, []);
-
   const value = useMemo<SessionContextValue>(
     () => ({
       status,
@@ -177,7 +157,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       register,
       logout,
       refreshMe: () => loadMe(client),
-      updateApiUrl,
     }),
     [
       status,
@@ -190,7 +169,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       register,
       logout,
       loadMe,
-      updateApiUrl,
     ],
   );
 

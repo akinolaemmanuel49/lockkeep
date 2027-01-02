@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -20,9 +20,6 @@ export function MobileAuthCard({
   onLogin,
   onLoginMfa,
   onRegister,
-  serverToggleLabel = "Configure server URL",
-  hideServerLabel = "Hide server URL",
-  renderServerConfig,
 }: {
   title: string;
   subtitle: string;
@@ -37,9 +34,6 @@ export function MobileAuthCard({
     password: string,
     displayName: string,
   ) => Promise<void>;
-  serverToggleLabel?: string;
-  hideServerLabel?: string;
-  renderServerConfig?: () => ReactNode;
 }) {
   const { colors, radiusSm } = useTheme();
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -48,7 +42,6 @@ export function MobileAuthCard({
   const [displayName, setDisplayName] = useState("");
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState("");
-  const [showServer, setShowServer] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
@@ -215,17 +208,6 @@ export function MobileAuthCard({
             </Text>
           )}
         </Card>
-
-        {renderServerConfig && (
-          <>
-            <PrimaryButton
-              title={showServer ? hideServerLabel : serverToggleLabel}
-              variant="secondary"
-              onPress={() => setShowServer((s) => !s)}
-            />
-            {showServer && renderServerConfig()}
-          </>
-        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );

@@ -8,7 +8,7 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_PERSONAL_API_URL": "http://localhost:8000/api/personal/v1"
+        "EXPO_PUBLIC_PERSONAL_API_URL": "https://lockkeep-personal-api.onrender.com/api/personal/v1"
       }
     },
     "preview": {

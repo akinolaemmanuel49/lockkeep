@@ -12,8 +12,7 @@ import { useSession } from "../context/session";
 import { useVault } from "../context/vault";
 
 export function AuthScreen() {
-  const { login, loginMfa, register, apiUrl, updateApiUrl } = useSession();
-  const [serverInput, setServerInput] = useState(apiUrl);
+  const { login, loginMfa, register } = useSession();
 
   return (
     <MobileAuthCard
@@ -23,24 +22,6 @@ export function AuthScreen() {
       onLogin={login}
       onLoginMfa={loginMfa}
       onRegister={register}
-      renderServerConfig={() => (
-        <Card>
-          <InputField
-            label="Personal API URL"
-            value={serverInput}
-            onChangeText={setServerInput}
-            keyboardType="url"
-          />
-          <PrimaryButton
-            title="Save Server URL"
-            onPress={() => {
-              void updateApiUrl(serverInput).catch((err) =>
-                Alert.alert("Invalid URL", errorMessage(err)),
-              );
-            }}
-          />
-        </Card>
-      )}
     />
   );
 }

@@ -19,8 +19,6 @@ import {
   createSecureTokenStore,
   DEFAULT_ORG_API_URL,
   DEFAULT_PERSONAL_API_URL,
-  getConfiguredUrls,
-  setConfiguredUrls,
 } from "../lib/storage";
 import {
   authenticateBiometric,
@@ -56,16 +54,15 @@ interface SessionContextValue {
   ) => Promise<void>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<MeResult | null>;
-  updateUrls: (personalUrl: string, orgUrl: string) => Promise<void>;
 }
 
 const tokenStore = createSecureTokenStore("lockkeep.mobile.org.tokens");
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [personalUrl, setPersonalUrl] = useState(DEFAULT_PERSONAL_API_URL);
-  const [orgUrl, setOrgUrl] = useState(DEFAULT_ORG_API_URL);
-  const [clients, setClients] = useState(() =>
+  const personalUrl = DEFAULT_PERSONAL_API_URL;
+  const orgUrl = DEFAULT_ORG_API_URL;
+  const [clients] = useState(() =>
     createClients({
       personalUrl: DEFAULT_PERSONAL_API_URL,
       orgUrl: DEFAULT_ORG_API_URL,
@@ -100,33 +97,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     void (async () => {
-      const [urls, , bioReady, bioEnabled] = await Promise.all([
-        getConfiguredUrls(),
+      const [, bioReady, bioEnabled] = await Promise.all([
         tokenStore.hydrate(),
         isBiometricAvailable(),
         getBiometricLockEnabled(),
       ]);
       if (!active) return;
-      setPersonalUrl(urls.personalUrl);
-      setOrgUrl(urls.orgUrl);
       setBiometricReady(bioReady);
       const lockActive = bioReady && bioEnabled;
       setBiometricLock(lockActive);
       setBiometricUnlocked(!lockActive);
-
-      const nextClients = createClients({
-        personalUrl: urls.personalUrl,
-        orgUrl: urls.orgUrl,
-        tokens: tokenStore,
-      });
-      setClients(nextClients);
 
       if (!tokenStore.get()) {
         setStatus("anon");
         return;
       }
       try {
-        await nextClients.personal.refreshSession();
+        await clients.personal.refreshSession();
       } catch {
         if (!active) return;
         tokenStore.set(null);
@@ -135,12 +122,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (!active) return;
-      await loadMe(nextClients);
+      await loadMe(clients);
     })();
     return () => {
       active = false;
     };
-  }, [loadMe]);
+  }, [clients, loadMe]);
 
   const unlockBiometric = useCallback(async () => {
     const ok = await authenticateBiometric("Unlock LockKeep Organizations");
@@ -196,21 +183,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setStatus("anon");
   }, [clients]);
 
-  const updateUrls = useCallback(async (nextP: string, nextO: string) => {
-    const saved = await setConfiguredUrls(nextP, nextO);
-    setPersonalUrl(saved.personalUrl);
-    setOrgUrl(saved.orgUrl);
-    setClients(
-      createClients({
-        personalUrl: saved.personalUrl,
-        orgUrl: saved.orgUrl,
-        tokens: tokenStore,
-      }),
-    );
-    setMe(null);
-    setStatus("anon");
-  }, []);
-
   const value = useMemo<SessionContextValue>(
     () => ({
       status,
@@ -230,7 +202,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       register,
       logout,
       refreshMe: () => loadMe(clients),
-      updateUrls,
     }),
     [
       status,
@@ -248,7 +219,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       register,
       logout,
       loadMe,
-      updateUrls,
     ],
   );
 

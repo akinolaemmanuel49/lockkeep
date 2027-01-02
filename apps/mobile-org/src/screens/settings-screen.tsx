@@ -19,8 +19,6 @@ export function SettingsScreen() {
     clients,
     account,
     profile,
-    personalUrl,
-    orgUrl,
     biometricReady,
     biometricLock,
     toggleBiometricLock,
@@ -174,12 +172,6 @@ export function SettingsScreen() {
         <Text style={[styles.heading, { color: colors.text }]}>App Security</Text>
         <Text style={{ color: colors.textMuted, fontSize: 12 }}>
           Signed in as {me?.account.email}
-        </Text>
-        <Text style={{ color: colors.textMuted, fontSize: 11.5 }}>
-          Auth: {personalUrl}
-        </Text>
-        <Text style={{ color: colors.textMuted, fontSize: 11.5 }}>
-          Org: {orgUrl}
         </Text>
         {biometricReady && (
           <View style={styles.row}>

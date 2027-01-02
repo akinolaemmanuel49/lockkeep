@@ -14,7 +14,7 @@ import { useSession } from "../context/session";
 import { useVault } from "../context/vault";
 
 export function SettingsScreen() {
-  const { me, client, account, profile, apiUrl, refreshMe, logout } =
+  const { me, client, account, profile, refreshMe, logout } =
     useSession();
   const {
     lock,
@@ -221,7 +221,7 @@ export function SettingsScreen() {
       <Card>
         <Text style={[styles.heading, { color: colors.text }]}>Security</Text>
         <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-          Signed in as {me?.account.email} · {apiUrl}
+          Signed in as {me?.account.email}
         </Text>
         {biometricEnabled && (
           <PrimaryButton

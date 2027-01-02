@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import { canDeleteOrg, canManageOrg, canWriteSecrets } from "@lockkeep/core";
 import {
   createSecureTokenStore,
+  DEFAULT_ORG_API_URL,
+  DEFAULT_PERSONAL_API_URL,
   isAllowedApiUrl,
-  setConfiguredUrls,
   type AsyncKVStorage,
 } from "./storage";
 
 describe("mobile-org storage and role helpers", () => {
-  it("validates API URLs and persists tokens securely", async () => {
+  it("defaults to Render HTTPS API URLs and persists tokens securely", async () => {
+    expect(DEFAULT_PERSONAL_API_URL).toMatch(/^https:\/\/lockkeep-personal-api\.onrender\.com/);
+    expect(DEFAULT_ORG_API_URL).toMatch(/^https:\/\/lockkeep-org-api\.onrender\.com/);
     expect(isAllowedApiUrl("https://org.lockkeep.dev/api/orgs/v1")).toBe(true);
     expect(isAllowedApiUrl("http://127.0.0.1:8001/api/orgs/v1")).toBe(true);
     expect(isAllowedApiUrl("http://evil.example.com/api")).toBe(false);
@@ -23,18 +26,6 @@ describe("mobile-org storage and role helpers", () => {
         map.delete(k);
       },
     };
-
-    await expect(
-      setConfiguredUrls("http://remote.invalid", "https://org.example.com", memStorage),
-    ).rejects.toThrow(/https:\/\//);
-
-    const saved = await setConfiguredUrls(
-      "https://auth.example.com/v1/",
-      "https://org.example.com/v1/",
-      memStorage,
-    );
-    expect(saved.personalUrl).toBe("https://auth.example.com/v1");
-    expect(saved.orgUrl).toBe("https://org.example.com/v1");
 
     const store = createSecureTokenStore("org.tokens", memStorage);
     store.set({ accessToken: "a1", refreshToken: "r1" });

@@ -12,43 +12,16 @@ import { useSession } from "../context/session";
 import { useOrgs } from "../context/orgs";
 
 export function AuthScreen() {
-  const { login, loginMfa, register, personalUrl, orgUrl, updateUrls } =
-    useSession();
-  const [pUrlInput, setPUrlInput] = useState(personalUrl);
-  const [oUrlInput, setOUrlInput] = useState(orgUrl);
+  const { login, loginMfa, register } = useSession();
 
   return (
     <MobileAuthCard
       title="LockKeep Organizations"
       subtitle="Sign in or create an account"
       footerNote="Server-sealed at rest · Role-gated · Audited"
-      serverToggleLabel="Configure server URLs"
-      hideServerLabel="Hide server URLs"
       onLogin={login}
       onLoginMfa={loginMfa}
       onRegister={register}
-      renderServerConfig={() => (
-        <Card>
-          <InputField
-            label="Personal Auth API URL"
-            value={pUrlInput}
-            onChangeText={setPUrlInput}
-          />
-          <InputField
-            label="Organizations API URL"
-            value={oUrlInput}
-            onChangeText={setOUrlInput}
-          />
-          <PrimaryButton
-            title="Save URLs"
-            onPress={() => {
-              void updateUrls(pUrlInput, oUrlInput).catch((err) =>
-                Alert.alert("Invalid URL", errorMessage(err)),
-              );
-            }}
-          />
-        </Card>
-      )}
     />
   );
 }
