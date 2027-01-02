@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { analyzePasswordHealth } from "@lockkeep/core";
-import { useVault } from "../context/vault";
 import { Card, useTheme } from "@lockkeep/mobile-ui";
+import { useVault } from "../context/vault";
 
 export function HealthScreen() {
   const { items } = useVault();
@@ -28,13 +28,18 @@ export function HealthScreen() {
           <Text style={{ color: colors.danger, fontWeight: "600" }}>
             Reused: {report.reused.length}
           </Text>
+          <Text style={{ color: colors.textMuted, fontWeight: "600" }}>
+            No 2FA: {report.missingTotp.length}
+          </Text>
         </View>
       </Card>
 
-      {report.weak.length === 0 && report.reused.length === 0 ? (
+      {report.weak.length === 0 &&
+      report.reused.length === 0 &&
+      report.missingTotp.length === 0 ? (
         <Card>
           <Text style={{ color: colors.success, fontWeight: "600" }}>
-            No weak or reused passwords detected.
+            All logins look strong and protected with 2FA.
           </Text>
         </Card>
       ) : (
@@ -59,6 +64,16 @@ export function HealthScreen() {
               </Text>
             </Card>
           ))}
+          {report.missingTotp.map((item) => (
+            <Card key={`totp-${item.id}`}>
+              <Text style={{ color: colors.text, fontWeight: "600" }}>
+                {item.name}
+              </Text>
+              <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+                MISSING 2FA — Add a TOTP secret for one-time codes
+              </Text>
+            </Card>
+          ))}
         </>
       )}
     </ScrollView>
@@ -68,5 +83,5 @@ export function HealthScreen() {
 const styles = StyleSheet.create({
   container: { padding: 16, gap: 12 },
   score: { fontSize: 22, fontWeight: "700" },
-  statsRow: { flexDirection: "row", gap: 16 },
+  statsRow: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
 });

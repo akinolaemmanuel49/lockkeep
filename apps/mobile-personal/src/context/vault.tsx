@@ -8,15 +8,20 @@ import {
   type ReactNode,
 } from "react";
 import {
+  decryptEncryptedVault,
   decryptItem,
   decryptItems,
   encryptFields,
+  exportEncryptedVault,
   exportVaultKey,
   generateSaltHex,
   importVaultKey,
   itemAAD,
+  parseImportCSV,
+  parseImportJSON,
   type DecryptedItem,
   type ItemFields,
+  type PortableItem,
   type VaultItemType,
 } from "@lockkeep/core";
 import { deriveKeysFast, KdfWorkerHost } from "../lib/kdf-worker";
@@ -60,6 +65,17 @@ interface VaultContextValue {
   toggleFavorite: (item: DecryptedItem) => Promise<void>;
   toggleArchive: (item: DecryptedItem) => Promise<void>;
   deleteItem: (id: string) => Promise<void>;
+  rotateMasterPassword: (
+    currentMaster: string,
+    nextMaster: string,
+  ) => Promise<void>;
+  resetVault: (newMasterPassword: string) => Promise<void>;
+  exportBackup: (passphrase: string) => Promise<string>;
+  importBackup: (
+    rawText: string,
+    format: "encrypted" | "json" | "csv",
+    passphrase?: string,
+  ) => Promise<number>;
   disableBiometrics: () => Promise<void>;
 }
 
@@ -270,6 +286,128 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     [client],
   );
 
+  const rotateMasterPassword = useCallback(
+    async (currentMaster: string, nextMaster: string) => {
+      if (!vaultKey) throw new Error("Vault is locked");
+      if (nextMaster.length < 10) {
+        throw new Error("New master password must be at least 10 characters.");
+      }
+      setBusyStage("Verifying current master password…");
+      try {
+        const currentKdf = await client.getKDF();
+        const cur = await deriveKeysFast(currentMaster, currentKdf);
+        const policy = await client.cryptoPolicy();
+        const nextKdf = { ...policy.kdfParams, salt: generateSaltHex() };
+        setBusyStage("Deriving new master key…");
+        const next = await deriveKeysFast(nextMaster, nextKdf, {
+          extractable: biometricEnabled,
+        });
+        setBusyStage("Re-encrypting vault items…");
+        const reencrypted = await Promise.all(
+          items
+            .filter((it) => !it.corrupt)
+            .map(async (it) => ({
+              id: it.id,
+              secret: await encryptFields(
+                it.fields,
+                next.encryptionKey,
+                itemAAD(it.id),
+              ),
+            })),
+        );
+        setBusyStage("Saving rotated vault…");
+        await client.rotateVault({
+          currentVerificationHash: cur.verificationHash,
+          newVerificationHash: next.verificationHash,
+          kdfParams: nextKdf,
+          items: reencrypted,
+        });
+        setVaultKey(next.encryptionKey);
+        if (biometricEnabled && biometricReady) {
+          const hex = await exportVaultKey(next.encryptionKey);
+          await saveBiometricVaultKey(hex);
+        }
+        await loadWithKey(next.encryptionKey);
+      } finally {
+        setBusyStage(null);
+      }
+    },
+    [vaultKey, client, biometricEnabled, biometricReady, loadWithKey, items],
+  );
+
+  const resetVault = useCallback(
+    async (newMasterPassword: string) => {
+      if (newMasterPassword.length < 10) {
+        throw new Error("Master password must be at least 10 characters.");
+      }
+      setBusyStage("Resetting vault…");
+      try {
+        const policy = await client.cryptoPolicy();
+        const kdf = { ...policy.kdfParams, salt: generateSaltHex() };
+        const { encryptionKey, verificationHash } = await deriveKeysFast(
+          newMasterPassword,
+          kdf,
+          { extractable: biometricEnabled },
+        );
+        await client.setupVault({
+          verificationHash,
+          kdfParams: kdf,
+          reset: true,
+        });
+        await clearBiometricVaultKey();
+        setBiometricEnabled(false);
+        await refreshMe();
+        setVaultKey(encryptionKey);
+        setItems([]);
+      } finally {
+        setBusyStage(null);
+      }
+    },
+    [client, biometricEnabled, refreshMe],
+  );
+
+  const exportBackup = useCallback(
+    async (passphrase: string): Promise<string> => {
+      const bundle = await exportEncryptedVault(items, passphrase);
+      return JSON.stringify(bundle, null, 2);
+    },
+    [items],
+  );
+
+  const importBackup = useCallback(
+    async (
+      rawText: string,
+      format: "encrypted" | "json" | "csv",
+      passphrase?: string,
+    ): Promise<number> => {
+      if (!vaultKey) throw new Error("Vault is locked");
+      let portable: PortableItem[] = [];
+      if (format === "encrypted") {
+        if (!passphrase) throw new Error("Backup passphrase is required.");
+        portable = await decryptEncryptedVault(JSON.parse(rawText), passphrase);
+      } else if (format === "json") {
+        portable = parseImportJSON(rawText);
+      } else {
+        portable = parseImportCSV(rawText);
+      }
+      let count = 0;
+      for (const entry of portable) {
+        const secret = await encryptFields(entry.fields, vaultKey);
+        const created = await client.createItem({
+          type: entry.type,
+          name: entry.name,
+          secret,
+          favorite: entry.favorite,
+        });
+        const dec = await decryptItem(created, vaultKey);
+        setItems((prev) => [dec, ...prev]);
+        count++;
+      }
+      return count;
+    },
+    [vaultKey, client],
+  );
+
   const value = useMemo<VaultContextValue>(
     () => ({
       locked: vaultKey === null,
@@ -288,6 +426,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       toggleFavorite,
       toggleArchive,
       deleteItem,
+      rotateMasterPassword,
+      resetVault,
+      exportBackup,
+      importBackup,
       disableBiometrics,
     }),
     [
@@ -307,6 +449,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       toggleFavorite,
       toggleArchive,
       deleteItem,
+      rotateMasterPassword,
+      resetVault,
+      exportBackup,
+      importBackup,
       disableBiometrics,
     ],
   );

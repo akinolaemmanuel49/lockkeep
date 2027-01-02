@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   FlatList,
@@ -16,23 +16,60 @@ import {
   decryptedItemSubtitle,
   emptyFields,
   errorMessage,
+  generatePassword,
   ITEM_TYPE_META,
+  passwordStrength,
   primaryCopyFor,
   typeLabel,
   type DecryptedItem,
   type ItemFields,
   type VaultItemType,
 } from "@lockkeep/core";
-import { useVault } from "../context/vault";
 import { Card, InputField, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
+import { useVault } from "../context/vault";
+import { generateTotpCode } from "../lib/totp";
 
 type Filter = "all" | "favorites" | "archived" | VaultItemType;
+
+const FIELD_LABELS: Record<string, string> = {
+  username: "Username / Email",
+  password: "Password",
+  url: "Website URL",
+  totpSecret: "Authenticator (TOTP) Secret",
+  notes: "Notes",
+  cardholderName: "Cardholder Name",
+  number: "Card Number",
+  brand: "Card Brand",
+  expMonth: "Exp Month",
+  expYear: "Exp Year",
+  cvv: "CVV",
+  pin: "PIN",
+  content: "Note Content",
+  firstName: "First Name",
+  lastName: "Last Name",
+  email: "Email",
+  phone: "Phone",
+  address: "Address",
+  company: "Company",
+  service: "Service",
+  key: "API Key / Token",
+  endpoint: "Endpoint URL",
+  publicKey: "Public Key",
+  privateKey: "Private Key",
+  passphrase: "Passphrase",
+  host: "Host",
+};
+
+function fieldLabel(key: string): string {
+  return FIELD_LABELS[key] ?? key;
+}
 
 function isSecretKey(key: string): boolean {
   return (
     key === "password" ||
     key === "number" ||
     key === "cvv" ||
+    key === "pin" ||
     key === "key" ||
     key === "privateKey" ||
     key === "passphrase" ||
@@ -51,15 +88,24 @@ export function VaultScreen() {
     toggleArchive,
     deleteItem,
   } = useVault();
-  const { colors, radius } = useTheme();
+  const { colors, radiusSm } = useTheme();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [selected, setSelected] = useState<DecryptedItem | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [creating, setCreating] = useState(false);
   const [newType, setNewType] = useState<VaultItemType>("login");
   const [formName, setFormName] = useState("");
   const [formFields, setFormFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!selected) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [selected]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -103,8 +149,10 @@ export function VaultScreen() {
     setCreating(true);
   };
 
-  const openEdit = (item: DecryptedItem) => {
+  const openDetail = (item: DecryptedItem) => {
     setSelected(item);
+    setEditing(false);
+    setRevealed({});
     setFormName(item.name);
     const next: Record<string, string> = {};
     const template = emptyFields(item.type) as unknown as Record<string, string>;
@@ -146,6 +194,7 @@ export function VaultScreen() {
         formFields as unknown as ItemFields,
       );
       setSelected(null);
+      setEditing(false);
     } catch (err) {
       Alert.alert("Update failed", errorMessage(err));
     } finally {
@@ -155,6 +204,10 @@ export function VaultScreen() {
 
   const createKeys = Object.keys(emptyFields(newType));
   const editKeys = selected ? Object.keys(emptyFields(selected.type)) : [];
+  const totp =
+    selected && selected.type === "login" && formFields.totpSecret
+      ? generateTotpCode(formFields.totpSecret, nowMs)
+      : null;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
@@ -163,14 +216,14 @@ export function VaultScreen() {
           value={query}
           onChangeText={setQuery}
           placeholder="Search vault..."
-          placeholderTextColor={colors.textMuted}
+          placeholderTextColor={colors.textSubtle}
           style={[
             styles.search,
             {
               backgroundColor: colors.surface,
-              borderColor: colors.border,
+              borderColor: colors.borderStrong,
               color: colors.text,
-              borderRadius: radius,
+              borderRadius: radiusSm,
             },
           ]}
         />
@@ -201,7 +254,7 @@ export function VaultScreen() {
                 {
                   backgroundColor: active ? colors.accent : colors.surface,
                   borderColor: active ? colors.accent : colors.border,
-                  borderRadius: radius,
+                  borderRadius: radiusSm,
                 },
               ]}
             >
@@ -235,7 +288,7 @@ export function VaultScreen() {
         renderItem={({ item }) => {
           const copy = primaryCopyFor(item);
           return (
-            <Card onPress={() => openEdit(item)}>
+            <Card onPress={() => openDetail(item)}>
               <View style={styles.itemRow}>
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={[styles.itemTitle, { color: colors.text }]}>
@@ -252,9 +305,9 @@ export function VaultScreen() {
                     style={[
                       styles.copyBtn,
                       {
-                        borderColor: colors.border,
+                        borderColor: colors.borderStrong,
                         backgroundColor: colors.surfaceAlt,
-                        borderRadius: radius,
+                        borderRadius: radiusSm,
                       },
                     ]}
                   >
@@ -290,7 +343,7 @@ export function VaultScreen() {
                   {
                     backgroundColor: newType === t.type ? colors.accent : colors.surface,
                     borderColor: newType === t.type ? colors.accent : colors.border,
-                    borderRadius: radius,
+                    borderRadius: radiusSm,
                   },
                 ]}
               >
@@ -301,18 +354,45 @@ export function VaultScreen() {
             ))}
           </ScrollView>
           <InputField label="Name" value={formName} onChangeText={setFormName} />
-          {createKeys.map((key) => (
-            <InputField
-              key={key}
-              label={key}
-              value={formFields[key] ?? ""}
-              onChangeText={(v) =>
-                setFormFields((prev) => ({ ...prev, [key]: v }))
-              }
-              secureTextEntry={isSecretKey(key)}
-              multiline={key === "notes" || key === "content" || key === "privateKey"}
-            />
-          ))}
+          {createKeys.map((key) => {
+            const val = formFields[key] ?? "";
+            const isPw = key === "password";
+            const strength = isPw && val ? passwordStrength(val) : null;
+            return (
+              <View key={key} style={{ gap: 6 }}>
+                <InputField
+                  label={fieldLabel(key)}
+                  value={val}
+                  onChangeText={(v) =>
+                    setFormFields((prev) => ({ ...prev, [key]: v }))
+                  }
+                  secureTextEntry={isSecretKey(key)}
+                  multiline={key === "notes" || key === "content" || key === "privateKey"}
+                />
+                {isPw && (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                    <View style={{ flex: 1 }}>
+                      <PrimaryButton
+                        title="Generate strong password"
+                        variant="secondary"
+                        onPress={() =>
+                          setFormFields((prev) => ({
+                            ...prev,
+                            password: generatePassword(20, true),
+                          }))
+                        }
+                      />
+                    </View>
+                    {strength && (
+                      <Text style={{ color: colors.accent, fontWeight: "700", fontSize: 12 }}>
+                        {strength.label}
+                      </Text>
+                    )}
+                  </View>
+                )}
+              </View>
+            );
+          })}
           <PrimaryButton title="Save Item" onPress={() => void saveCreate()} loading={busy} />
           <PrimaryButton title="Cancel" variant="secondary" onPress={() => setCreating(false)} />
         </ScrollView>
@@ -324,55 +404,171 @@ export function VaultScreen() {
             style={{ flex: 1, backgroundColor: colors.bg }}
             contentContainerStyle={{ padding: 20, gap: 14 }}
           >
-            <Text style={[styles.modalTitle, { color: colors.text }]}>
-              {selected.name}
-            </Text>
-            <InputField label="Name" value={formName} onChangeText={setFormName} />
-            {editKeys.map((key) => (
-              <View key={key} style={{ gap: 6 }}>
-                <InputField
-                  label={key}
-                  value={formFields[key] ?? ""}
-                  onChangeText={(v) =>
-                    setFormFields((prev) => ({ ...prev, [key]: v }))
-                  }
-                  secureTextEntry={isSecretKey(key)}
-                  multiline={key === "notes" || key === "content" || key === "privateKey"}
-                />
-                {Boolean(formFields[key]) && (
+            <View>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>
+                {selected.name}
+              </Text>
+              <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+                {typeLabel(selected.type)}
+                {selected.favorite ? " · Favorite" : ""}
+                {selected.archived ? " · Archived" : ""}
+              </Text>
+            </View>
+
+            {totp && (
+              <Card>
+                <View style={styles.itemRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: colors.textMuted, fontSize: 12, fontWeight: "600" }}>
+                      ONE-TIME CODE ({totp.remaining}s)
+                    </Text>
+                    <Text
+                      selectable
+                      style={{
+                        color: colors.accent,
+                        fontFamily: "monospace",
+                        fontSize: 24,
+                        fontWeight: "700",
+                        letterSpacing: 3,
+                      }}
+                    >
+                      {totp.code.slice(0, 3)} {totp.code.slice(3)}
+                    </Text>
+                  </View>
                   <PrimaryButton
-                    title={`Copy ${key}`}
+                    title="Copy"
                     variant="secondary"
-                    onPress={() => void copyText(key, formFields[key] ?? "")}
+                    onPress={() => void copyText("TOTP code", totp.code)}
                   />
-                )}
-              </View>
-            ))}
-            <PrimaryButton title="Save Changes" onPress={() => void saveEdit()} loading={busy} />
-            <PrimaryButton
-              title={selected.favorite ? "Unfavorite" : "Favorite"}
-              variant="secondary"
-              onPress={() => {
-                void toggleFavorite(selected);
-                setSelected(null);
-              }}
-            />
-            <PrimaryButton
-              title={selected.archived ? "Unarchive" : "Archive"}
-              variant="secondary"
-              onPress={() => {
-                void toggleArchive(selected);
-                setSelected(null);
-              }}
-            />
-            <PrimaryButton
-              title="Delete Item"
-              variant="danger"
-              onPress={() => {
-                void deleteItem(selected.id);
-                setSelected(null);
-              }}
-            />
+                </View>
+              </Card>
+            )}
+
+            {!editing ? (
+              <>
+                {editKeys.map((key) => {
+                  const val = formFields[key] ?? "";
+                  if (!val) return null;
+                  const secret = isSecretKey(key);
+                  const shown = !secret || Boolean(revealed[key]);
+                  return (
+                    <Card key={key}>
+                      <Text style={{ color: colors.textMuted, fontSize: 12, fontWeight: "600" }}>
+                        {fieldLabel(key).toUpperCase()}
+                      </Text>
+                      <Text
+                        selectable={shown}
+                        style={{
+                          color: shown ? colors.text : colors.textSubtle,
+                          fontFamily: secret ? "monospace" : undefined,
+                          fontSize: 14.5,
+                        }}
+                      >
+                        {shown ? val : "••••••••••••"}
+                      </Text>
+                      <View style={{ flexDirection: "row", gap: 8 }}>
+                        {secret && (
+                          <View style={{ flex: 1 }}>
+                            <PrimaryButton
+                              title={shown ? "Hide" : "Reveal"}
+                              variant="secondary"
+                              onPress={() =>
+                                setRevealed((prev) => ({
+                                  ...prev,
+                                  [key]: !prev[key],
+                                }))
+                              }
+                            />
+                          </View>
+                        )}
+                        <View style={{ flex: 1 }}>
+                          <PrimaryButton
+                            title="Copy"
+                            variant="secondary"
+                            onPress={() => void copyText(fieldLabel(key), val)}
+                          />
+                        </View>
+                      </View>
+                    </Card>
+                  );
+                })}
+                <PrimaryButton title="Edit Item" onPress={() => setEditing(true)} />
+                <PrimaryButton
+                  title={selected.favorite ? "Remove Favorite" : "Add to Favorites"}
+                  variant="secondary"
+                  onPress={() => {
+                    void toggleFavorite(selected);
+                    setSelected(null);
+                  }}
+                />
+                <PrimaryButton
+                  title={selected.archived ? "Unarchive" : "Archive"}
+                  variant="secondary"
+                  onPress={() => {
+                    void toggleArchive(selected);
+                    setSelected(null);
+                  }}
+                />
+                <PrimaryButton
+                  title="Delete Item"
+                  variant="danger"
+                  onPress={() => {
+                    void deleteItem(selected.id);
+                    setSelected(null);
+                  }}
+                />
+              </>
+            ) : (
+              <>
+                <InputField label="Name" value={formName} onChangeText={setFormName} />
+                {editKeys.map((key) => {
+                  const val = formFields[key] ?? "";
+                  const isPw = key === "password";
+                  const strength = isPw && val ? passwordStrength(val) : null;
+                  return (
+                    <View key={key} style={{ gap: 6 }}>
+                      <InputField
+                        label={fieldLabel(key)}
+                        value={val}
+                        onChangeText={(v) =>
+                          setFormFields((prev) => ({ ...prev, [key]: v }))
+                        }
+                        secureTextEntry={isSecretKey(key)}
+                        multiline={key === "notes" || key === "content" || key === "privateKey"}
+                      />
+                      {isPw && (
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                          <View style={{ flex: 1 }}>
+                            <PrimaryButton
+                              title="Generate strong password"
+                              variant="secondary"
+                              onPress={() =>
+                                setFormFields((prev) => ({
+                                  ...prev,
+                                  password: generatePassword(20, true),
+                                }))
+                              }
+                            />
+                          </View>
+                          {strength && (
+                            <Text style={{ color: colors.accent, fontWeight: "700", fontSize: 12 }}>
+                              {strength.label}
+                            </Text>
+                          )}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+                <PrimaryButton title="Save Changes" onPress={() => void saveEdit()} loading={busy} />
+                <PrimaryButton
+                  title="Cancel Edit"
+                  variant="secondary"
+                  onPress={() => setEditing(false)}
+                />
+              </>
+            )}
+
             <PrimaryButton title="Close" variant="secondary" onPress={() => setSelected(null)} />
           </ScrollView>
         )}
@@ -384,7 +580,7 @@ export function VaultScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 16, gap: 12 },
   headerRow: { flexDirection: "row", gap: 10, alignItems: "center" },
-  search: { flex: 1, borderWidth: 1, height: 46, paddingHorizontal: 12, fontSize: 15 },
+  search: { flex: 1, borderWidth: 1, height: 42, paddingHorizontal: 12, fontSize: 14 },
   chipsScroll: { flexGrow: 0 },
   chipsRow: { gap: 8, paddingVertical: 2 },
   chip: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 7 },

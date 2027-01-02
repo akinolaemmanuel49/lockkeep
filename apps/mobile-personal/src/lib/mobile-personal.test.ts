@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createSubtleAesGcmShim } from "./crypto-polyfill";
+import { generateTotpCode } from "./totp";
 import {
   createSecureTokenStore,
   isAllowedApiUrl,
@@ -68,5 +69,12 @@ describe("mobile-personal crypto shim and storage", () => {
     const store2 = createSecureTokenStore("test.tokens", memStorage);
     const hydrated = await store2.hydrate();
     expect(hydrated?.refreshToken).toBe("ref");
+  });
+
+  it("generates RFC 6238 TOTP codes for Base32 secrets", () => {
+    // RFC 6238 test vector for "12345678901234567890" at T = 59s -> 287082
+    const res = generateTotpCode("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59_000);
+    expect(res).toEqual({ code: "287082", remaining: 1 });
+    expect(generateTotpCode("not-base32!")).toBeNull();
   });
 });
