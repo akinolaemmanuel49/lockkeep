@@ -77,8 +77,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [biometricLock, setBiometricLock] = useState(false);
   const [biometricUnlocked, setBiometricUnlocked] = useState(true);
 
-  const refreshMe = useCallback(
-    async (target = clients): Promise<MeResult | null> => {
+  const loadMe = useCallback(
+    async (target: {
+      personal: PersonalClient;
+      org: OrgClient;
+    }): Promise<MeResult | null> => {
       try {
         const res = await target.personal.me();
         setMe(res);
@@ -90,7 +93,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return null;
       }
     },
-    [clients],
+    [],
   );
 
   useEffect(() => {
@@ -124,15 +127,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       try {
         await nextClients.personal.refreshSession();
       } catch {
-        // Fallback to me() check.
+        if (!active) return;
+        tokenStore.set(null);
+        setMe(null);
+        setStatus("anon");
+        return;
       }
       if (!active) return;
-      await refreshMe(nextClients);
+      await loadMe(nextClients);
     })();
     return () => {
       active = false;
     };
-  }, [refreshMe]);
+  }, [loadMe]);
 
   const unlockBiometric = useCallback(async () => {
     const ok = await authenticateBiometric("Unlock LockKeep Organizations");
@@ -153,28 +160,28 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return { mfaRequired: true, mfaToken: res.mfa_token };
       }
       setBiometricUnlocked(true);
-      await refreshMe();
+      await loadMe(clients);
       return { mfaRequired: false };
     },
-    [clients, refreshMe],
+    [clients, loadMe],
   );
 
   const loginMfa = useCallback(
     async (mfaToken: string, code: string) => {
       await clients.personal.loginMfa({ mfa_token: mfaToken, code });
       setBiometricUnlocked(true);
-      await refreshMe();
+      await loadMe(clients);
     },
-    [clients, refreshMe],
+    [clients, loadMe],
   );
 
   const register = useCallback(
     async (email: string, password: string, displayName: string) => {
       await clients.personal.register({ email, password, displayName });
       setBiometricUnlocked(true);
-      await refreshMe();
+      await loadMe(clients);
     },
-    [clients, refreshMe],
+    [clients, loadMe],
   );
 
   const logout = useCallback(async () => {

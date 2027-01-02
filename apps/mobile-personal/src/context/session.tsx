@@ -58,8 +58,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<MeResult | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
 
-  const refreshMe = useCallback(
-    async (targetClient = client): Promise<MeResult | null> => {
+  const loadMe = useCallback(
+    async (targetClient: PersonalClient): Promise<MeResult | null> => {
       try {
         const res = await targetClient.me();
         setMe(res);
@@ -71,7 +71,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return null;
       }
     },
-    [client],
+    [],
   );
 
   useEffect(() => {
@@ -96,15 +96,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       try {
         await nextClient.refreshSession();
       } catch {
-        // Proceed to me() or fall back to anon.
+        if (!active) return;
+        tokenStore.set(null);
+        setMe(null);
+        setStatus("anon");
+        return;
       }
       if (!active) return;
-      await refreshMe(nextClient);
+      await loadMe(nextClient);
     })();
     return () => {
       active = false;
     };
-  }, [refreshMe]);
+  }, [loadMe]);
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -113,26 +117,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (res.mfa_required && res.mfa_token) {
         return { mfaRequired: true, mfaToken: res.mfa_token };
       }
-      await refreshMe();
+      await loadMe(client);
       return { mfaRequired: false };
     },
-    [client, refreshMe],
+    [client, loadMe],
   );
 
   const loginMfa = useCallback(
     async (mfaToken: string, code: string) => {
       await client.loginMfa({ mfa_token: mfaToken, code });
-      await refreshMe();
+      await loadMe(client);
     },
-    [client, refreshMe],
+    [client, loadMe],
   );
 
   const register = useCallback(
     async (email: string, password: string, displayName: string) => {
       await client.register({ email, password, displayName });
-      await refreshMe();
+      await loadMe(client);
     },
-    [client, refreshMe],
+    [client, loadMe],
   );
 
   const logout = useCallback(async () => {
@@ -172,7 +176,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       loginMfa,
       register,
       logout,
-      refreshMe: () => refreshMe(client),
+      refreshMe: () => loadMe(client),
       updateApiUrl,
     }),
     [
@@ -185,7 +189,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       loginMfa,
       register,
       logout,
-      refreshMe,
+      loadMe,
       updateApiUrl,
     ],
   );
