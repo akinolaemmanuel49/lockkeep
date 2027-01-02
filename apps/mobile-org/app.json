@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "LockKeep Organizations",
+    "slug": "lockkeep-org",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "lockkeep-org",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.lockkeep.org",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Verify your identity to access LockKeep Organizations."
+      }
+    },
+    "android": {
+      "package": "com.lockkeep.org",
+      "permissions": [
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow LockKeep Organizations to verify your identity with Face ID."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
