@@ -29,13 +29,13 @@ import { Card, InputField, PrimaryButton, useTheme } from "@lockkeep/mobile-ui";
 import { useVault } from "../context/vault";
 import { generateTotpCode } from "../lib/totp";
 
-type Filter = "all" | "favorites" | "archived" | VaultItemType;
+type Filter = "all" | "favorites" | "totp" | "archived" | VaultItemType;
 
 const FIELD_LABELS: Record<string, string> = {
   username: "Username / Email",
   password: "Password",
   url: "Website URL",
-  totpSecret: "Authenticator (TOTP) Secret",
+  totp: "Authenticator (TOTP) Secret",
   notes: "Notes",
   cardholderName: "Cardholder Name",
   number: "Card Number",
@@ -73,7 +73,7 @@ function isSecretKey(key: string): boolean {
     key === "key" ||
     key === "privateKey" ||
     key === "passphrase" ||
-    key === "totpSecret"
+    key === "totp"
   );
 }
 
@@ -101,11 +101,21 @@ export function VaultScreen() {
   const [busy, setBusy] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
+  const hasTotpItems = useMemo(
+    () =>
+      items.some(
+        (it) =>
+          it.type === "login" &&
+          Boolean((it.fields as { totp?: string }).totp?.trim()),
+      ),
+    [items],
+  );
+
   useEffect(() => {
-    if (!selected) return;
+    if (!selected && !hasTotpItems) return;
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [selected]);
+  }, [selected, hasTotpItems]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -115,7 +125,10 @@ export function VaultScreen() {
       } else {
         if (item.archived) return false;
         if (filter === "favorites" && !item.favorite) return false;
-        if (
+        if (filter === "totp") {
+          const totpVal = (item.fields as { totp?: string }).totp?.trim();
+          if (item.type !== "login" || !totpVal) return false;
+        } else if (
           filter !== "all" &&
           filter !== "favorites" &&
           item.type !== filter
@@ -140,7 +153,10 @@ export function VaultScreen() {
 
   const openCreate = () => {
     const defaultType: VaultItemType =
-      filter !== "all" && filter !== "favorites" && filter !== "archived"
+      filter !== "all" &&
+      filter !== "favorites" &&
+      filter !== "totp" &&
+      filter !== "archived"
         ? filter
         : "login";
     setNewType(defaultType);
@@ -205,8 +221,8 @@ export function VaultScreen() {
   const createKeys = Object.keys(emptyFields(newType));
   const editKeys = selected ? Object.keys(emptyFields(selected.type)) : [];
   const totp =
-    selected && selected.type === "login" && formFields.totpSecret
-      ? generateTotpCode(formFields.totpSecret, nowMs)
+    selected && selected.type === "login" && formFields.totp
+      ? generateTotpCode(formFields.totp, nowMs)
       : null;
 
   return (
@@ -240,6 +256,7 @@ export function VaultScreen() {
           [
             { key: "all", label: "All" },
             { key: "favorites", label: "Favorites" },
+            { key: "totp", label: "2FA Codes" },
             ...ITEM_TYPE_META.map((t) => ({ key: t.type, label: t.label })),
             { key: "archived", label: "Archived" },
           ] as { key: Filter; label: string }[]
@@ -287,6 +304,13 @@ export function VaultScreen() {
         }
         renderItem={({ item }) => {
           const copy = primaryCopyFor(item);
+          const rowTotpRaw =
+            item.type === "login"
+              ? (item.fields as { totp?: string }).totp
+              : undefined;
+          const rowTotp = rowTotpRaw
+            ? generateTotpCode(rowTotpRaw, nowMs)
+            : null;
           return (
             <Card onPress={() => openDetail(item)}>
               <View style={styles.itemRow}>
@@ -299,6 +323,30 @@ export function VaultScreen() {
                     {typeLabel(item.type)} · {decryptedItemSubtitle(item) || "—"}
                   </Text>
                 </View>
+                {rowTotp && (
+                  <Pressable
+                    onPress={() => void copyText("One-time code", rowTotp.code)}
+                    style={[
+                      styles.copyBtn,
+                      {
+                        borderColor: colors.accent,
+                        backgroundColor: colors.accentWeak,
+                        borderRadius: radiusSm,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: colors.accent,
+                        fontFamily: "monospace",
+                        fontSize: 12,
+                        fontWeight: "700",
+                      }}
+                    >
+                      {rowTotp.code.slice(0, 3)} {rowTotp.code.slice(3)} · {rowTotp.remaining}s
+                    </Text>
+                  </Pressable>
+                )}
                 {copy && (
                   <Pressable
                     onPress={() => void copyText(copy.label, copy.value)}

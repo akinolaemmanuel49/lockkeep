@@ -71,10 +71,15 @@ describe("mobile-personal crypto shim and storage", () => {
     expect(hydrated?.refreshToken).toBe("ref");
   });
 
-  it("generates RFC 6238 TOTP codes for Base32 secrets", () => {
+  it("generates RFC 6238 TOTP codes for Base32 secrets and otpauth URIs", () => {
     // RFC 6238 test vector for "12345678901234567890" at T = 59s -> 287082
     const res = generateTotpCode("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59_000);
     expect(res).toEqual({ code: "287082", remaining: 1 });
+    const uriRes = generateTotpCode(
+      "otpauth://totp/LockKeep:ada@example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=LockKeep",
+      59_000,
+    );
+    expect(uriRes).toEqual({ code: "287082", remaining: 1 });
     expect(generateTotpCode("not-base32!")).toBeNull();
   });
 });

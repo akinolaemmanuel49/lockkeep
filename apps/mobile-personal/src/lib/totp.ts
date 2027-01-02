@@ -22,17 +22,38 @@ function decodeBase32(input: string): Uint8Array | null {
   return new Uint8Array(out);
 }
 
-/** Generate a 6-digit RFC 6238 TOTP code and remaining seconds in the 30s window. */
+function parseTotpInput(raw: string): {
+  secret: string;
+  period: number;
+  digits: number;
+} {
+  const trimmed = raw.trim();
+  if (trimmed.toLowerCase().startsWith("otpauth://")) {
+    try {
+      const url = new URL(trimmed);
+      const secret = url.searchParams.get("secret") ?? "";
+      const period = Number(url.searchParams.get("period") ?? "30") || 30;
+      const digits = Number(url.searchParams.get("digits") ?? "6") || 6;
+      return { secret, period, digits };
+    } catch {
+      return { secret: trimmed, period: 30, digits: 6 };
+    }
+  }
+  return { secret: trimmed, period: 30, digits: 6 };
+}
+
+/** Generate a RFC 6238 TOTP code and remaining seconds in the current window. */
 export function generateTotpCode(
-  secret: string,
+  rawSecret: string,
   nowMs = Date.now(),
 ): { code: string; remaining: number } | null {
+  const { secret, period, digits } = parseTotpInput(rawSecret);
   const key = decodeBase32(secret);
   if (!key || key.length === 0) return null;
 
   const epochSec = Math.floor(nowMs / 1000);
-  const counter = Math.floor(epochSec / 30);
-  const remaining = 30 - (epochSec % 30);
+  const counter = Math.floor(epochSec / period);
+  const remaining = period - (epochSec % period);
 
   const msg = new Uint8Array(8);
   let c = counter;
@@ -49,6 +70,7 @@ export function generateTotpCode(
     ((digest[offset + 2] & 0xff) << 8) |
     (digest[offset + 3] & 0xff);
 
-  const code = String(bin % 1_000_000).padStart(6, "0");
+  const mod = 10 ** Math.min(Math.max(digits, 6), 8);
+  const code = String(bin % mod).padStart(digits, "0");
   return { code, remaining };
 }
