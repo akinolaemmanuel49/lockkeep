@@ -5,14 +5,12 @@ import {
   Button,
   Card,
   CopyButton,
-  CornerToggle,
   Dialog,
   EmptyState,
   Icon,
   IconButton,
   Input,
   Menu,
-  useTheme,
   useToast,
   formatRelative,
   type IconName,
@@ -379,8 +377,6 @@ export function VaultScreen() {
             />
           </div>
           <div className="spacer desktop-only" />
-          <CornerToggle />
-          <ThemeToggleButton />
           <Button variant="primary" icon="plus" onClick={openNew}>
             <span className="hide-mobile">New item</span>
           </Button>
@@ -554,18 +550,6 @@ export function VaultScreen() {
         </div>
       </Dialog>
     </div>
-  );
-}
-
-function ThemeToggleButton() {
-  const { mode, cycle } = useTheme();
-  const icon = mode === "light" ? "sun" : mode === "dark" ? "moon" : "monitor";
-  return (
-    <IconButton
-      icon={icon}
-      label={`Theme: ${mode}`}
-      onClick={cycle}
-    />
   );
 }
 

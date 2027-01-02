@@ -23,7 +23,9 @@ read the current version.
 │   ├── personal/            React web app for the personal vault
 │   ├── personal-extension/  WXT + React MV3 browser extension
 │   ├── org/                 React web app for organizations
-│   └── admin/               React web app for privacy-preserving metrics & UI defaults
+│   ├── admin/               React web app for privacy-preserving metrics & UI defaults
+│   ├── mobile-personal/     Expo React Native app for the personal vault
+│   └── mobile-org/          Expo React Native app for organizations
 ├── ci/
 │   └── github-action/       Composite GitHub Action to pull CI secrets
 ├── docs/
@@ -344,3 +346,20 @@ docker compose -f infra/docker-compose.yml up -d --build
 ```
 
 The Compose file includes Traefik labels for `api.lockkeep.localhost`. Point the web apps at the matching public URLs when building for production.
+
+---
+
+## Mobile Apps (Expo React Native)
+
+Two standalone Expo apps share `@lockkeep/core` with the web apps and extension:
+
+- **`apps/mobile-personal` (`@lockkeep/mobile-personal`)**: Zero-knowledge Personal Vault with client-side Argon2id + AES-256-GCM (`@noble/ciphers` SubtleCrypto shim), `expo-secure-store` token & biometric key storage, `expo-local-authentication` unlock, password generator, and vault health checks.
+- **`apps/mobile-org` (`@lockkeep/mobile-org`)**: LockKeep Organizations with org switching, projects, environments, versioned secret history & rollback, member list & invites, audit log, and optional biometric app-lock.
+
+```bash
+# Start Expo dev servers
+npm run dev:mobile-personal
+npm run dev:mobile-org
+```
+
+Both apps include `eas.json` (`development`, `preview`, `production` profiles) for EAS Build.
