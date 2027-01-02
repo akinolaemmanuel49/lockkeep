@@ -160,7 +160,16 @@ type LoginInput struct {
 	Password string `json:"password"`
 }
 
-var dummyPasswordHash = []byte("$2a$10$7EqJtq98hPqEX7fNZaFWoOhi5E2x5g4E9rR0J8m6vG2h5q9K5e5eW")
+var dummyPasswordHash []byte
+
+func init() {
+	buf := make([]byte, 32)
+	_, _ = rand.Read(buf)
+	h, err := bcrypt.GenerateFromPassword(buf, bcrypt.DefaultCost)
+	if err == nil {
+		dummyPasswordHash = h
+	}
+}
 
 func validAvatarURL(raw string) bool {
 	if raw == "" {
